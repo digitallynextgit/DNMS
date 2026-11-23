@@ -31,8 +31,8 @@ export const projectSalesGuide: HelpGuide = {
       id: "about",
       title: { en: "Where the Sales tab is", hi: "Sales टैब कहाँ है" },
       intro: {
-        en: "A project with the BD / Sales service ticked has a Sales tab next to Mailer. Everyone on the project can see the leads; the Account Managers, project admins and the BD / Sales owner add, import, assign and delete them, and each lead's assignee works it.",
-        hi: "जिस प्रोजेक्ट में BD / Sales service टिक है, उसमें Mailer के पास Sales टैब होता है। प्रोजेक्ट के सभी लोग leads देख सकते हैं; Account Managers, project admins और BD / Sales owner उन्हें add, import, assign और delete करते हैं, और हर lead पर उसका assignee काम करता है।",
+        en: "A project with the BD/Offline service ticked has a Sales tab next to Mailer. Everyone on the project can see the leads; the Account Managers, project admins and the BD/Offline owner add, import, assign and delete them, and each lead's assignee works it.",
+        hi: "जिस प्रोजेक्ट में BD/Offline service टिक है, उसमें Mailer के पास Sales टैब होता है। प्रोजेक्ट के सभी लोग leads देख सकते हैं; Account Managers, project admins और BD/Offline owner उन्हें add, import, assign और delete करते हैं, और हर lead पर उसका assignee काम करता है।",
       },
       steps: [
         {
@@ -56,8 +56,8 @@ export const projectSalesGuide: HelpGuide = {
       ],
       tips: [
         {
-          en: "On the follow-up day the lead's assignee gets a reminder - or, if nobody is assigned, the BD / Sales owner.",
-          hi: "Follow-up वाले दिन lead के assignee को reminder मिलता है - या, अगर कोई assign नहीं है, तो BD / Sales owner को।",
+          en: "On the follow-up day the lead's assignee gets a reminder - or, if nobody is assigned, the BD/Offline owner.",
+          hi: "Follow-up वाले दिन lead के assignee को reminder मिलता है - या, अगर कोई assign नहीं है, तो BD/Offline owner को।",
         },
         {
           en: "If someone asks not to be contacted, edit the lead and turn on Do not contact: Call and WhatsApp switch off and no reminders go out. Bulk SMS or WhatsApp messages need DLT registration or the person's opt-in.",

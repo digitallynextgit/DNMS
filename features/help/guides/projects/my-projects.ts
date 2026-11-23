@@ -96,11 +96,11 @@ export const myProjectsGuide: HelpGuide = {
             path: "/projects/my-projects",
             actions: [
               { click: { role: "button", name: "Services of Sunmeadow Organics Launch" } },
-              { waitFor: { role: "button", name: "Social Media calendar months" } },
+              { waitFor: { role: "button", name: "SMO calendar months" } },
             ],
             highlight: [
-              { role: "combobox", name: "Owner of Social Media" },
-              { role: "button", name: "Social Media calendar months" },
+              { role: "combobox", name: "Owner of SMO" },
+              { role: "button", name: "SMO calendar months" },
             ],
             crop: { role: "dialog" },
           },
@@ -162,8 +162,8 @@ export const myProjectsGuide: HelpGuide = {
           hi: "Short name - वो छोटा नाम जिससे टीम प्रोजेक्ट को बुलाती है, जैसे DN। हर प्रोजेक्ट का अपना होता है; दो प्रोजेक्ट्स का एक जैसा नहीं हो सकता, चाहे बड़े-छोटे अक्षर अलग हों।",
         },
         {
-          en: "Services - what we do for the client: SMO (Social Media), SEO (SEO / AEO / GEO), PM (Paid Performance), Data (Data & Analytics), Email/WA/SMS, Inf. (Influencers & Collabs), All. (Alliances & Partnerships), DPR (Digital PR), Web (Website), Camp. (Campaign Planning), Offline (Offline Marketing), BD (BD / Sales) and Brand (Branding Kit). A small photo on a service is its owner - the person who answers for it. Hover over a service to see its full name and owner.",
-          hi: "Services - हम क्लाइंट के लिए क्या करते हैं: SMO (Social Media), SEO (SEO / AEO / GEO), PM (Paid Performance), Data (Data & Analytics), Email/WA/SMS, Inf. (Influencers & Collabs), All. (Alliances & Partnerships), DPR (Digital PR), Web (Website), Camp. (Campaign Planning), Offline (Offline Marketing), BD (BD / Sales) और Brand (Branding Kit)। किसी service पर छोटी फ़ोटो उसके owner की है - वो व्यक्ति जो उस service के लिए ज़िम्मेदार है। किसी service पर माउस ले जाने से उसका पूरा नाम और owner दिखता है।",
+          en: "Services - what we do for the client: SMO, Organic: SEO | AEO | GEO, Paid Ads, Website and Sub Domains + Lead Forms, Alliances and Partners, Email, WhatsApp & SMS, Media and PR, BD/Offline, E-commerce/Q-commerce/Marketplaces, Influencers & Collaborations and Data & Analytics. A small photo on a service is its owner - the person who answers for it. Hover over a service to see its full name and owner.",
+          hi: "Services - हम क्लाइंट के लिए क्या करते हैं: SMO, Organic: SEO | AEO | GEO, Paid Ads, Website और Sub Domains + Lead Forms, Alliances और Partners, Email, WhatsApp & SMS, Media और PR, BD/Offline, E-commerce/Q-commerce/Marketplaces, Influencers & Collaborations और Data & Analytics। किसी service पर छोटी फ़ोटो उसके owner की है - वो व्यक्ति जो उस service के लिए ज़िम्मेदार है। किसी service पर माउस ले जाने से उसका पूरा नाम और owner दिखता है।",
         },
         {
           en: "Status - where the work is: Planning, Active, On Hold, Completed or Cancelled.",

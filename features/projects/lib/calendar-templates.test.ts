@@ -11,11 +11,11 @@ import {
   normaliseStatus,
   rowTitle,
 } from "./calendar-templates"
-import { PROJECT_SERVICES } from "./project-services"
+import { SERVICE_CATALOGUE } from "./project-services"
 
 describe("calendarTemplate", () => {
   it("gives every service the spine, in order, with the campaign column once", () => {
-    for (const s of PROJECT_SERVICES) {
+    for (const s of SERVICE_CATALOGUE) {
       const t = calendarTemplate(s.code, s.calendar.tabs[0])!
       expect(t, s.code).not.toBeNull()
       expect(t.slice(0, 2).map((c) => c.key)).toEqual(["date", "day"])

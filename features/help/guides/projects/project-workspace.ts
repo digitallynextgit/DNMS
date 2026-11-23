@@ -127,7 +127,7 @@ export const projectWorkspaceGuide: HelpGuide = {
             as: "manager",
             path: "/projects/sunmeadow-organics-launch",
             highlight: [
-              { role: "combobox", name: "Owner of Social Media" },
+              { role: "combobox", name: "Owner of SMO" },
               { text: "Assign an owner", exact: true },
             ],
           },

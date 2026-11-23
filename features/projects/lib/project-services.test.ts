@@ -1,36 +1,56 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  LEGACY_SERVICES,
   PROJECT_SERVICES,
   SHORT_NAME_MAX,
   isProjectService,
   normaliseServices,
+  SERVICE_CATALOGUE,
   normaliseShortName,
+  serviceByName,
   serviceInfo,
   servicesText,
   shortNameProblem,
 } from "./project-services"
 
 describe("project services", () => {
-  it("lists the thirteen services in the agreed order, each with its own calendar", () => {
-    expect(PROJECT_SERVICES.map((s) => s.label)).toEqual([
+  it("offers the eleven services in the agreed order, each with its own calendar", () => {
+    expect(PROJECT_SERVICES.map((s) => s.name)).toEqual([
       "SMO",
-      "SEO",
-      "PM",
-      "Data",
-      "Email/WA/SMS",
-      "Inf.",
-      "All.",
-      "DPR",
-      "Web",
-      "Camp.",
-      "Offline",
-      "BD",
-      "Brand",
+      "Organic: SEO | AEO | GEO",
+      "Paid Ads",
+      "Website and Sub Domains + Lead Forms",
+      "Alliances and Partners",
+      "Email, WhatsApp & SMS",
+      "Media and PR",
+      "BD/Offline",
+      "E-commerce/Q-commerce/Marketplaces",
+      "Influencers & Collaborations",
+      "Data & Analytics",
     ])
-    const calendars = PROJECT_SERVICES.map((s) => s.calendar.name)
+    const calendars = SERVICE_CATALOGUE.map((s) => s.calendar.name)
     expect(new Set(calendars).size).toBe(calendars.length)
     expect(serviceInfo("SMO")?.calendar.tabs).toEqual(["Meta", "LinkedIn", "YouTube", "X"])
+  })
+
+  it("keeps the retired services valid but off the list on offer", () => {
+    expect(LEGACY_SERVICES.map((s) => s.code)).toEqual(["CAMP", "BRAND"])
+    for (const s of LEGACY_SERVICES) {
+      expect(PROJECT_SERVICES.map((c) => c.code)).not.toContain(s.code)
+      expect(isProjectService(s.code), s.code).toBe(true)
+    }
+    // A project already on a retired service keeps it when its services are saved again.
+    expect(normaliseServices(["BRAND", "SMO", "CAMP"])).toEqual(["SMO", "CAMP", "BRAND"])
+    // Offline folded into BD/Offline, so its old code is gone for good.
+    expect(isProjectService("OFF")).toBe(false)
+  })
+
+  it("reads a tab named after a service by its old name as well as its new one", () => {
+    expect(serviceByName("Social Media")?.code).toBe("SMO")
+    expect(serviceByName("Offline Marketing")?.code).toBe("BD")
+    expect(serviceByName("Media and PR")?.code).toBe("DPR")
+    expect(serviceByName("Nothing at all")).toBeUndefined()
   })
 
   it("keeps known codes once, in catalogue order", () => {
@@ -45,7 +65,7 @@ describe("project services", () => {
   it("recognises codes and describes them", () => {
     expect(isProjectService("DPR")).toBe(true)
     expect(isProjectService("dpr")).toBe(false)
-    expect(serviceInfo("INF")?.name).toBe("Influencers & Collabs")
+    expect(serviceInfo("INF")?.name).toBe("Influencers & Collaborations")
   })
 })
 
@@ -83,7 +103,7 @@ describe("short names", () => {
           { service: "SMO", employee: person("Manpreet", "") },
         ],
       ),
-    ).toBe("SMO (Manpreet), SEO (Priya Sharma), Web")
+    ).toBe("SMO (Manpreet), Organic (Priya Sharma), Web")
     expect(servicesText([])).toBe("")
   })
 })

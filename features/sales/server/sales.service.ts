@@ -91,7 +91,7 @@ function toRow(l: StoredLead): LeadRow {
 
 /**
  * Anyone on the project sees the leads. Adding, importing, assigning and deleting: its Account
- * Managers, project admins and whoever owns the BD / Sales service. A lead's assignee works it.
+ * Managers, project admins and whoever owns the BD/Offline service. A lead's assignee works it.
  */
 export async function salesAccess(session: Session, projectId: string) {
   if (!(await canAccessProject(session, projectId))) return { canView: false, canManage: false }

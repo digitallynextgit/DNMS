@@ -4,7 +4,7 @@ import { ok, fail } from "@/lib/api-response"
 import { clientIp, rateLimited } from "@/lib/rate-limit"
 import { receiveSheetIntakeRow } from "@/features/projects/server/sheet-intake.service"
 
-// A calendar tab's API (e.g. the H2S website form -> BD / Sales Calendar). Public, but every row
+// A calendar tab's API (e.g. the H2S website form -> BD / Offline Calendar). Public, but every row
 // needs the tab's secret; the link and secret come from the tab's ... menu -> API access.
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"

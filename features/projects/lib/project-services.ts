@@ -8,26 +8,32 @@ export const PROJECT_SERVICES = [
   {
     code: "SMO",
     label: "SMO",
-    name: "Social Media",
-    calendar: { name: "Social Media Calendar", tabs: ["Meta", "LinkedIn", "YouTube", "X"] },
+    name: "SMO",
+    calendar: { name: "SMO Calendar", tabs: ["Meta", "LinkedIn", "YouTube", "X"] },
   },
   {
     code: "SEO",
-    label: "SEO",
-    name: "SEO / AEO / GEO",
-    calendar: { name: "SEO / AEO / GEO Calendar", tabs: ["Calendar"] },
+    label: "Organic",
+    name: "Organic: SEO | AEO | GEO",
+    calendar: { name: "Organic Calendar", tabs: ["Calendar"] },
   },
   {
     code: "PM",
-    label: "PM",
-    name: "Paid Performance",
-    calendar: { name: "Paid Performance Calendar", tabs: ["Calendar"] },
+    label: "Paid",
+    name: "Paid Ads",
+    calendar: { name: "Paid Ads Calendar", tabs: ["Calendar"] },
   },
   {
-    code: "DA",
-    label: "Data",
-    name: "Data & Analytics",
-    calendar: { name: "Data & Analytics Calendar", tabs: ["Calendar"] },
+    code: "WEB",
+    label: "Web",
+    name: "Website and Sub Domains + Lead Forms",
+    calendar: { name: "Website Calendar", tabs: ["Calendar"] },
+  },
+  {
+    code: "ALL",
+    label: "All.",
+    name: "Alliances and Partners",
+    calendar: { name: "Alliances & Partnerships Calendar", tabs: ["Calendar"] },
   },
   {
     code: "MSG",
@@ -36,46 +42,47 @@ export const PROJECT_SERVICES = [
     calendar: { name: "Email / WhatsApp / SMS Calendar", tabs: ["Calendar"] },
   },
   {
+    code: "DPR",
+    label: "PR",
+    name: "Media and PR",
+    calendar: { name: "Media and PR Calendar", tabs: ["Calendar"] },
+  },
+  {
+    code: "BD",
+    label: "BD/Off.",
+    name: "BD/Offline",
+    calendar: { name: "BD / Offline Calendar", tabs: ["Calendar"] },
+  },
+  {
+    code: "ECOM",
+    label: "E-com",
+    name: "E-commerce/Q-commerce/Marketplaces",
+    calendar: { name: "E-commerce Calendar", tabs: ["Calendar"] },
+  },
+  {
     code: "INF",
     label: "Inf.",
-    name: "Influencers & Collabs",
+    name: "Influencers & Collaborations",
     calendar: { name: "Influencers & Collabs Calendar", tabs: ["Calendar"] },
   },
   {
-    code: "ALL",
-    label: "All.",
-    name: "Alliances & Partnerships",
-    calendar: { name: "Alliances & Partnerships Calendar", tabs: ["Calendar"] },
+    code: "DA",
+    label: "Data",
+    name: "Data & Analytics",
+    calendar: { name: "Data & Analytics Calendar", tabs: ["Calendar"] },
   },
-  {
-    code: "DPR",
-    label: "DPR",
-    name: "Digital PR",
-    calendar: { name: "Digital PR Calendar", tabs: ["Calendar"] },
-  },
-  {
-    code: "WEB",
-    label: "Web",
-    name: "Website",
-    calendar: { name: "Website Calendar", tabs: ["Calendar"] },
-  },
+] as const
+
+/**
+ * No longer offered when picking a project's services, but still valid: projects already on these
+ * codes keep their calendars, owners and goals. CAMP also drives the Planner, so it never goes.
+ */
+export const LEGACY_SERVICES = [
   {
     code: "CAMP",
     label: "Camp.",
     name: "Campaign Planning",
     calendar: { name: "Campaign Planning Calendar", tabs: ["Calendar"] },
-  },
-  {
-    code: "OFF",
-    label: "Offline",
-    name: "Offline Marketing",
-    calendar: { name: "Offline Marketing Calendar", tabs: ["Calendar"] },
-  },
-  {
-    code: "BD",
-    label: "BD",
-    name: "BD / Sales",
-    calendar: { name: "BD / Sales Calendar", tabs: ["Calendar"] },
   },
   {
     code: "BRAND",
@@ -85,12 +92,17 @@ export const PROJECT_SERVICES = [
   },
 ] as const
 
+/** Everything a stored service code may be: the eleven on offer, then the retired ones. */
+export const SERVICE_CATALOGUE = [...PROJECT_SERVICES, ...LEGACY_SERVICES] as const
+
 /** Campaign Planning sets the direction every other calendar follows. */
 export const LEAD_SERVICE = "CAMP"
 
-export type ProjectServiceCode = (typeof PROJECT_SERVICES)[number]["code"]
+export type ProjectServiceCode = (typeof SERVICE_CATALOGUE)[number]["code"]
+/** One of the eleven a project can be given. */
+export type OfferedServiceCode = (typeof PROJECT_SERVICES)[number]["code"]
 
-const ORDER = new Map<string, number>(PROJECT_SERVICES.map((s, i) => [s.code, i]))
+const ORDER = new Map<string, number>(SERVICE_CATALOGUE.map((s, i) => [s.code, i]))
 
 export function isProjectService(code: unknown): code is ProjectServiceCode {
   return typeof code === "string" && ORDER.has(code)
@@ -104,7 +116,28 @@ export function normaliseServices(input: unknown): ProjectServiceCode[] {
 }
 
 export function serviceInfo(code: string) {
-  return PROJECT_SERVICES.find((s) => s.code === code)
+  return SERVICE_CATALOGUE.find((s) => s.code === code)
+}
+
+/** Names services were called before the Nov 2026 rename, so tabs made back then still match. */
+const FORMER_NAMES: Record<string, string> = {
+  "Social Media": "SMO",
+  "SEO / AEO / GEO": "SEO",
+  "Paid Performance": "PM",
+  Website: "WEB",
+  "Alliances & Partnerships": "ALL",
+  "Digital PR": "DPR",
+  "BD / Sales": "BD",
+  "Offline Marketing": "BD",
+  "Influencers & Collabs": "INF",
+}
+
+/** The service a tab named after one is for - by today's name or the one it had when it was made. */
+export function serviceByName(tab: string) {
+  const byName = SERVICE_CATALOGUE.find((s) => s.name === tab)
+  if (byName) return byName
+  const code = FORMER_NAMES[tab]
+  return code ? serviceInfo(code) : undefined
 }
 
 /** The teams (PROJECT_TEAMS names) that usually make a service's work - suggestions, not rules. */
@@ -112,15 +145,15 @@ export const SERVICE_TEAMS: Record<ProjectServiceCode, readonly ProjectTeamName[
   SMO: ["SMO", "DESIGN", "VIDEO", "CONTENT"],
   SEO: ["ORGANIC PROMOTION", "CONTENT", "WEB"],
   PM: ["PAID PROMOTION", "DESIGN", "VIDEO"],
-  DA: ["DATA ANALYTICS", "WEB"],
-  MSG: ["CONTENT", "DESIGN"],
-  INF: ["SMO", "VIDEO", "CONTENT"],
-  ALL: ["ALLIANCES & PARTNERSHIPS"],
-  DPR: ["PR", "CONTENT"],
   WEB: ["WEB", "DESIGN", "CONTENT"],
+  ALL: ["ALLIANCES & PARTNERSHIPS"],
+  MSG: ["CONTENT", "DESIGN"],
+  DPR: ["PR", "CONTENT"],
+  BD: ["AM", "DESIGN"],
+  ECOM: ["WEB", "DESIGN", "CONTENT", "PAID PROMOTION"],
+  INF: ["SMO", "VIDEO", "CONTENT"],
+  DA: ["DATA ANALYTICS", "WEB"],
   CAMP: ["AM", "DESIGN", "CONTENT"],
-  OFF: ["DESIGN", "AM"],
-  BD: ["AM"],
   BRAND: ["DESIGN"],
 }
 

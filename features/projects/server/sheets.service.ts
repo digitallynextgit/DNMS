@@ -35,7 +35,7 @@ import {
   normaliseStatus,
   type CalendarColumnSpec,
 } from "../lib/calendar-templates"
-import { PROJECT_SERVICES } from "../lib/project-services"
+import { PROJECT_SERVICES, serviceByName } from "../lib/project-services"
 import { notifyCalendarCellChanges } from "./calendar-notify.service"
 
 // Project sheets. Anyone on the project may create and edit; only the account manager/admin may
@@ -199,7 +199,7 @@ async function templateFor(workbookId: string, tab: string): Promise<CalendarCol
   if (book.service) return calendarTemplate(book.service, tab)
   if (book.campaignId) {
     // A campaign's own tabs: the service's columns minus Campaign (every row here is this one's).
-    const byTab = PROJECT_SERVICES.find((s) => s.name === tab)
+    const byTab = serviceByName(tab)
     return calendarTemplate(byTab?.code ?? "CAMP", tab)?.filter((c) => c.key !== "campaign") ?? null
   }
   return null

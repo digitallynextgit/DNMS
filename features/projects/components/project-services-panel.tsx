@@ -42,6 +42,7 @@ import {
 import {
   LEAD_SERVICE,
   PROJECT_SERVICES,
+  SERVICE_CATALOGUE,
   normaliseServices,
   type ServiceOwner,
 } from "../lib/project-services"
@@ -52,7 +53,7 @@ import { cn } from "@/lib/utils"
 
 const NO_OWNER = "__none__"
 
-type Service = (typeof PROJECT_SERVICES)[number]
+type Service = (typeof SERVICE_CATALOGUE)[number]
 
 type Person = { id: string; firstName: string; lastName: string; profilePhoto?: string | null }
 
@@ -251,7 +252,9 @@ export function ProjectServicesPanel({
   /** Extra control at the right end of the toolbar, e.g. "Open calendars". */
   action?: ReactNode
 }) {
-  const rows = PROJECT_SERVICES.filter((s) => services.includes(s.code))
+  // Rows cover the whole catalogue so a retired service keeps its card (and its calendars) where it
+  // is already set; only the eleven on offer can be added.
+  const rows = SERVICE_CATALOGUE.filter((s) => services.includes(s.code))
   const unticked = PROJECT_SERVICES.filter((s) => !services.includes(s.code))
   const { userId } = usePermissions()
   const calendars = useWorkbookIndex(projectId)
