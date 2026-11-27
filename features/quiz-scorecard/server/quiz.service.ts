@@ -123,7 +123,9 @@ export async function getQuizScorecard(
         select: {
           id: true,
           employeeId: true,
-          rounds: { select: ROUND_SELECT, orderBy: { roundNumber: "desc" } },
+          // By date, not round number: rounds are numbered as they are added, which need not be
+          // chronological if HR backfills an earlier week.
+          rounds: { select: ROUND_SELECT, orderBy: { startDate: "desc" } },
         },
       }),
       defaultColumns(),
