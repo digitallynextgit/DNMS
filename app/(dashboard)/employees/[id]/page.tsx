@@ -16,6 +16,7 @@ import {
   Pencil,
   CalendarCheck,
   ClipboardCheck,
+  ListChecks,
   ClipboardList,
 } from "lucide-react"
 import { Link } from "@/components/tenant-link"
@@ -26,6 +27,7 @@ import { EmployeeTaskAccess } from "@/features/employees"
 import { EmployeeWorkView } from "@/features/projects/components/employee-work"
 import { DocumentList } from "@/features/documents"
 import { JoineeScorecard, WeeklyReview } from "@/features/joinee-scorecard"
+import { QuizScorecard } from "@/features/quiz-scorecard"
 import { DocumentUploadDialog } from "@/features/documents"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -250,6 +252,12 @@ export default function EmployeeProfilePage({ params }: { params: Promise<{ id: 
               label: "15-Day Scorecard",
               icon: ClipboardCheck,
             },
+            // Right of the 15-day card: the recurring quiz, for everyone rather than new joinees.
+            canSeeScorecard && {
+              value: "quiz",
+              label: "Quiz Scorecard",
+              icon: ListChecks,
+            },
             canSeeWeeklyReview && {
               value: "weekly-review",
               label: "Weekly Review",
@@ -456,6 +464,11 @@ export default function EmployeeProfilePage({ params }: { params: Promise<{ id: 
         {canSeeScorecard && (
           <TabsContent value="scorecard">
             <JoineeScorecard employeeId={emp.id} />
+          </TabsContent>
+        )}
+        {canSeeScorecard && (
+          <TabsContent value="quiz">
+            <QuizScorecard employeeId={emp.id} />
           </TabsContent>
         )}
         {canSeeWeeklyReview && (
