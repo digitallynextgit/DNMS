@@ -4,7 +4,6 @@ import * as React from "react"
 import { ChevronLeft, ChevronRight, Info, Lock, LockOpen } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ListSkeleton } from "@/components/shared/loading-skeleton"
 import { EmptyState } from "@/components/shared/empty-state"
 import { cn } from "@/lib/utils"
@@ -122,7 +121,9 @@ function Totals({ data }: { data: NonNullable<ReturnType<typeof useCostBoard>["d
     {
       label: "Overhead hours",
       value: formatHours(data.totals.overheadHours),
-      hint: "Hours on no project. Never charged to a project.",
+      hint:
+        "Hours on no project. They get no cost line of their own: the person's whole week loads " +
+        "onto the projects they did work on, so those projects carry this time too.",
     },
   ]
   if (data.canSeeMoney) {
@@ -131,7 +132,9 @@ function Totals({ data }: { data: NonNullable<ReturnType<typeof useCostBoard>["d
       {
         label: "Not charged",
         value: formatMoney(data.totals.unallocated),
-        hint: "Pay for time that reached no project: overhead, and weeks with no project hours.",
+        hint:
+          "Pay that reached no project at all - someone whose whole week went on no-project work. " +
+          "Overhead hours inside a normal week are not counted here; the projects absorb them.",
       },
     )
   }
@@ -141,15 +144,13 @@ function Totals({ data }: { data: NonNullable<ReturnType<typeof useCostBoard>["d
       {tiles.map((t) => (
         <Card key={t.label}>
           <CardContent className="flex flex-col gap-0.5 px-3 py-2.5">
+            {/* A plain title, not a Tooltip: there is no TooltipProvider on this route. */}
             <span className="text-muted-foreground flex items-center gap-1 text-xs">
               {t.label}
               {t.hint && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Info className="h-3 w-3 shrink-0" />
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-60">{t.hint}</TooltipContent>
-                </Tooltip>
+                <span title={t.hint} className="flex">
+                  <Info className="h-3 w-3 shrink-0" aria-label={t.hint} />
+                </span>
               )}
             </span>
             <span className="text-lg font-semibold tabular-nums">{t.value}</span>

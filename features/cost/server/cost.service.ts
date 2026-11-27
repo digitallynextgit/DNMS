@@ -374,9 +374,10 @@ export async function getHoursWeek(
         },
         orderBy: { workedOn: "asc" },
       }),
-      db.projectMember.findMany({
-        where: { employeeId },
-        select: { project: { select: PROJECT_SELECT } },
+      // Membership is held by the project's teams, not ProjectMember, which no project uses.
+      db.project.findMany({
+        where: { teams: { some: { members: { some: { employeeId } } } } },
+        select: PROJECT_SELECT,
       }),
       db.employeeWeekCost.findFirst({
         where: { employeeId, weekStart: dateOf(week) },
@@ -387,7 +388,7 @@ export async function getHoursWeek(
     // Their projects, plus anything already booked - a project they have since left must still show
     // its hours, or the week would silently lose time.
     const projects = new Map<string, { id: string; name: string; shortName: string | null }>()
-    for (const m of memberships) projects.set(m.project.id, m.project)
+    for (const p of memberships) projects.set(p.id, p)
     for (const e of entries) if (e.project) projects.set(e.project.id, e.project)
 
     return ok({
