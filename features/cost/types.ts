@@ -51,23 +51,3 @@ export interface CostBoard {
   canManage: boolean
   canSeeMoney: boolean
 }
-
-/** One typed day, as the sheet reads and writes it. */
-export interface HourCell {
-  id: string
-  employeeId: string
-  projectId: string | null
-  workedOn: string
-  hours: number
-  note: string | null
-}
-
-export interface HoursWeek {
-  weekStart: string
-  employeeId: string
-  entries: HourCell[]
-  /** The projects this person may book against: the ones they are on, plus any already booked. */
-  projects: CostProject[]
-  canEdit: boolean
-  locked: boolean
-}

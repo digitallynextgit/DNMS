@@ -3,8 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiFetch } from "@/lib/api-fetch"
 import { mutationWithToast } from "@/lib/query/mutation-with-toast"
-import type { LockWeekInput, SaveHoursInput } from "../schemas/cost.schema"
-import type { CostBoard, HoursWeek } from "../types"
+import type { LockWeekInput } from "../schemas/cost.schema"
+import type { CostBoard } from "../types"
 
 const json = (method: string, body?: unknown): RequestInit => ({
   method,
@@ -28,33 +28,8 @@ export function useCostBoard(week: string | null) {
   })
 }
 
-export function useHoursWeek(week: string | null, employeeId?: string) {
-  return useQuery({
-    queryKey: ["cost-hours", week, employeeId ?? "me"] as const,
-    queryFn: async () =>
-      (await apiFetch<{ data: HoursWeek }>(`/api/cost/hours${qs({ week: week ?? undefined, employeeId })}`))
-        .data,
-    staleTime: 15_000,
-  })
-}
-
-/** Hours feed the board, so saving either one refreshes both. */
 function invalidate(qc: ReturnType<typeof useQueryClient>) {
-  return Promise.all([
-    qc.invalidateQueries({ queryKey: ["cost-hours"] }),
-    qc.invalidateQueries({ queryKey: ["cost-board"] }),
-  ])
-}
-
-export function useSaveHours() {
-  const qc = useQueryClient()
-  return useMutation(
-    mutationWithToast(qc, {
-      mutationFn: (input: SaveHoursInput) => apiFetch("/api/cost/hours", json("PUT", input)),
-      success: "Hours saved",
-      onSuccess: () => invalidate(qc),
-    }),
-  )
+  return qc.invalidateQueries({ queryKey: ["cost-board"] })
 }
 
 export function useLockWeek() {

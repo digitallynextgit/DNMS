@@ -7,16 +7,9 @@ import { hasPermission } from "@/lib/permissions"
 import { isManagerOf } from "@/lib/reporting-line"
 import { ActionError, ok, runAction, type ActionResult } from "@/server/action-result"
 import { weekStartOf } from "@/features/metrics"
-import {
-  costPerHour,
-  hoursProblem,
-  monthlyCost,
-  splitWeek,
-  weeklyCostAfterLop,
-  type HourEntry,
-} from "../lib/cost"
-import { lockWeekSchema, saveHoursSchema, weekQuerySchema } from "../schemas/cost.schema"
-import type { CostBoard, CostRow, HoursWeek, PersonWeek } from "../types"
+import { costPerHour, monthlyCost, splitWeek, weeklyCostAfterLop, type HourEntry } from "../lib/cost"
+import { lockWeekSchema, weekQuerySchema } from "../schemas/cost.schema"
+import type { CostBoard, CostRow, PersonWeek } from "../types"
 
 const HR_ROLES: string[] = [SYSTEM_ROLES.HR_MANAGER, SYSTEM_ROLES.ADMIN, SYSTEM_ROLES.ADMIN_]
 
@@ -36,13 +29,13 @@ function isHr(session: Session): boolean {
 
 /**
  * Money is the sensitive half. Salary figures reach HR and payroll only; a manager sees the hours
- * their people booked and nothing in rupees.
+ * their people allocated and nothing in rupees.
  */
 function canSeeMoney(session: Session): boolean {
   return isHr(session) || hasPermission(session, PERMISSIONS.PAYROLL_WRITE)
 }
 
-/** Only HR and payroll may type other people's hours or freeze a week. */
+/** Only HR and payroll may freeze a week. */
 function canManage(session: Session): boolean {
   return canSeeMoney(session)
 }
@@ -67,16 +60,6 @@ async function canSeePerson(session: Session, employeeId: string): Promise<boole
   return managesEmployee(session.user.id, employeeId)
 }
 
-/** Themselves always; HR and payroll for anyone else. A manager reads but does not type. */
-async function canEditHours(session: Session, employeeId: string): Promise<boolean> {
-  if (employeeId === session.user.id) return true
-  return canManage(session)
-}
-
-// ---------------------------------------------------------------------------
-// Reading a week
-// ---------------------------------------------------------------------------
-
 const PERSON_SELECT = {
   id: true,
   firstName: true,
@@ -96,8 +79,13 @@ function projectOf(p: ProjectRow | null | undefined) {
 }
 
 /**
- * The cost board for one week: every person with hours that week, their pay split across the
- * projects they worked on, and the same figures rolled up per project.
+ * The cost board for one week: every person who allocated hours that week, their pay split across
+ * the projects those hours went to, and the same figures rolled up per project.
+ *
+ * Hours come from the HRS column of the My Work sheet - the hours a person allocated to a client on
+ * a given day, held as a dated task's `estimatedHours`. The task clock (`loggedHours`) is NOT used:
+ * several tasks can run at once and each banks the whole stretch, so it measures how long a task was
+ * open rather than time worked.
  *
  * A locked week is read back from its snapshot, so a later pay rise never rewrites history.
  */
@@ -112,12 +100,10 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
       select: { id: true },
     })
 
-    const people = locked
-      ? await lockedWeek(week, money)
-      : await liveWeek(week, session, money)
+    const people = locked ? await lockedWeek(week, money) : await liveWeek(week, session, money)
 
-    // Everything the viewer may not see is dropped before the roll-up, so a manager's totals
-    // match their rows instead of hinting at the rest of the company.
+    // Anything the viewer may not see is dropped before the roll-up, so a manager's totals match
+    // their rows instead of hinting at the rest of the company.
     const byProject = rollUp(people)
     return ok({
       weekStart: week,
@@ -137,21 +123,30 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
   })
 }
 
-/** Compute from today's salary structures - what an unlocked week shows. */
-async function liveWeek(week: string, session: Session, money: boolean): Promise<PersonWeek[]> {
-  const entries = await db.employeeHourEntry.findMany({
-    where: { workedOn: { gte: dateOf(week), lte: weekEnd(week) } },
+/** The week's allocated hours, per person and project, straight off the My Work sheet. */
+async function sheetHours(week: string) {
+  return db.projectTask.findMany({
+    where: {
+      startDate: { gte: dateOf(week), lte: weekEnd(week) },
+      estimatedHours: { not: null },
+      assigneeId: { not: null },
+    },
     select: {
-      employeeId: true,
-      hours: true,
-      project: { select: PROJECT_SELECT },
+      assigneeId: true,
       projectId: true,
-      employee: { select: PERSON_SELECT },
+      estimatedHours: true,
+      project: { select: PROJECT_SELECT },
+      assignee: { select: PERSON_SELECT },
     },
   })
-  if (entries.length === 0) return []
+}
 
-  const employeeIds = [...new Set(entries.map((e) => e.employeeId))]
+/** Compute from today's salary structures - what an unlocked week shows. */
+async function liveWeek(week: string, session: Session, money: boolean): Promise<PersonWeek[]> {
+  const tasks = await sheetHours(week)
+  if (tasks.length === 0) return []
+
+  const employeeIds = [...new Set(tasks.map((t) => t.assigneeId!))]
   const visible = await filterVisible(session, employeeIds)
 
   const salaries = money
@@ -178,20 +173,19 @@ async function liveWeek(week: string, session: Session, money: boolean): Promise
 
   const out: PersonWeek[] = []
   for (const employeeId of visible) {
-    const mine = entries.filter((e) => e.employeeId === employeeId)
+    const mine = tasks.filter((t) => t.assigneeId === employeeId)
     if (mine.length === 0) continue
-    const who = mine[0]!.employee
+    const who = mine[0]!.assignee!
 
     const salary = salaryBy.get(employeeId)
     const monthly = salary ? monthlyCost(salary) : null
-    const weekly =
-      monthly === null ? null : weeklyCostAfterLop(monthly, lop.get(employeeId) ?? 0)
+    const weekly = monthly === null ? null : weeklyCostAfterLop(monthly, lop.get(employeeId) ?? 0)
 
     const split = splitWeek(
-      mine.map((e): HourEntry => ({ projectId: e.projectId, hours: e.hours })),
+      mine.map((t): HourEntry => ({ projectId: t.projectId, hours: t.estimatedHours! })),
       weekly ?? 0,
     )
-    const projectById = new Map(mine.filter((e) => e.project).map((e) => [e.projectId, e.project!]))
+    const projectById = new Map(mine.filter((t) => t.project).map((t) => [t.projectId, t.project!]))
 
     out.push({
       person: {
@@ -342,162 +336,6 @@ async function lopDaysInWeek(
   }
   return out
 }
-
-// ---------------------------------------------------------------------------
-// Typing hours
-// ---------------------------------------------------------------------------
-
-/** One person's week of hours, for the sheet they type into. */
-export async function getHoursWeek(
-  input: unknown,
-  session: Session,
-): Promise<ActionResult<HoursWeek>> {
-  return runAction(async () => {
-    const q = weekQuerySchema.parse(input)
-    const employeeId = q.employeeId ?? session.user.id
-    const week = q.week ? weekStartOf(q.week) : weekStartOf(new Date())
-
-    if (!(await canSeePerson(session, employeeId)))
-      throw new ActionError("You can't see this person's hours", 403)
-
-    const [entries, memberships, locked] = await Promise.all([
-      db.employeeHourEntry.findMany({
-        where: { employeeId, workedOn: { gte: dateOf(week), lte: weekEnd(week) } },
-        select: {
-          id: true,
-          employeeId: true,
-          projectId: true,
-          workedOn: true,
-          hours: true,
-          note: true,
-          project: { select: PROJECT_SELECT },
-        },
-        orderBy: { workedOn: "asc" },
-      }),
-      // Membership is held by the project's teams, not ProjectMember, which no project uses.
-      db.project.findMany({
-        where: { teams: { some: { members: { some: { employeeId } } } } },
-        select: PROJECT_SELECT,
-      }),
-      db.employeeWeekCost.findFirst({
-        where: { employeeId, weekStart: dateOf(week) },
-        select: { id: true },
-      }),
-    ])
-
-    // Their projects, plus anything already booked - a project they have since left must still show
-    // its hours, or the week would silently lose time.
-    const projects = new Map<string, { id: string; name: string; shortName: string | null }>()
-    for (const p of memberships) projects.set(p.id, p)
-    for (const e of entries) if (e.project) projects.set(e.project.id, e.project)
-
-    return ok({
-      weekStart: week,
-      employeeId,
-      entries: entries.map((e) => ({
-        id: e.id,
-        employeeId: e.employeeId,
-        projectId: e.projectId,
-        workedOn: isoOf(e.workedOn),
-        hours: e.hours,
-        note: e.note,
-      })),
-      projects: [...projects.values()]
-        .map((p) => ({ id: p.id, name: p.name, shortName: p.shortName }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-      canEdit: !locked && (await canEditHours(session, employeeId)),
-      locked: !!locked,
-    })
-  })
-}
-
-/**
- * Save a week of typed hours. Each cell is upserted on (employee, day, project); hours of 0 removes
- * the row, which is how a cleared box reaches here. A locked week is refused outright.
- */
-export async function saveHours(
-  input: unknown,
-  session: Session,
-): Promise<ActionResult<{ saved: number; removed: number }>> {
-  return runAction(async () => {
-    const v = saveHoursSchema.parse(input)
-    if (!(await canEditHours(session, v.employeeId)))
-      throw new ActionError("Only they, HR or payroll can enter these hours", 403)
-
-    // The tenant guard scopes WHERE clauses, not payloads, so prove the ids belong to this tenant.
-    const employee = await db.employee.findFirst({
-      where: { id: v.employeeId },
-      select: { id: true },
-    })
-    if (!employee) throw new ActionError("Employee not found", 404)
-
-    const projectIds = [...new Set(v.entries.map((e) => e.projectId).filter(Boolean))] as string[]
-    if (projectIds.length > 0) {
-      const found = await db.project.findMany({
-        where: { id: { in: projectIds } },
-        select: { id: true },
-      })
-      if (found.length !== projectIds.length) throw new ActionError("Project not found", 404)
-    }
-
-    const weeks = [...new Set(v.entries.map((e) => weekStartOf(e.workedOn)))]
-    const frozen = await db.employeeWeekCost.findFirst({
-      where: { employeeId: v.employeeId, weekStart: { in: weeks.map(dateOf) } },
-      select: { weekStart: true },
-    })
-    if (frozen)
-      throw new ActionError(
-        `The week of ${isoOf(frozen.weekStart)} is locked. Unlock it before changing hours.`,
-        409,
-      )
-
-    for (const e of v.entries) {
-      if (e.hours > 0) {
-        const problem = hoursProblem(e.hours)
-        if (problem) throw new ActionError(problem, 422)
-      }
-    }
-
-    let saved = 0
-    let removed = 0
-    // One transaction: a half-written week would read as real hours.
-    await db.$transaction(async (tx) => {
-      for (const e of v.entries) {
-        const where = {
-          employeeId: v.employeeId,
-          workedOn: dateOf(e.workedOn),
-          projectId: e.projectId,
-        }
-        if (e.hours <= 0) {
-          const gone = await tx.employeeHourEntry.deleteMany({ where })
-          removed += gone.count
-          continue
-        }
-        const existing = await tx.employeeHourEntry.findFirst({
-          where,
-          select: { id: true },
-        })
-        if (existing) {
-          await tx.employeeHourEntry.update({
-            where: { id: existing.id },
-            data: { hours: e.hours, note: e.note ?? null },
-          })
-        } else {
-          await tx.employeeHourEntry.create({
-            data: { ...where, hours: e.hours, note: e.note ?? null, createdById: session.user.id },
-          })
-        }
-        saved += 1
-      }
-    })
-
-    return ok({ saved, removed })
-  })
-}
-
-// ---------------------------------------------------------------------------
-// Freezing a week
-// ---------------------------------------------------------------------------
 
 /**
  * Freeze a week's figures, or release them again. Locking writes one row per person per project

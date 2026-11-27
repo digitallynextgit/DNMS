@@ -2,11 +2,8 @@ import { describe, expect, it } from "vitest"
 
 import {
   costPerHour,
-  dayWarning,
   formatMoney,
-  hoursProblem,
   monthlyCost,
-  parseHours,
   splitWeek,
   weeklyCost,
   weeklyCostAfterLop,
@@ -137,33 +134,6 @@ describe("cost per hour", () => {
   it("compares two projects on the same footing", () => {
     expect(costPerHour(600, 6)).toBe(100)
     expect(costPerHour(600, 0)).toBeNull()
-  })
-})
-
-describe("what may be typed", () => {
-  it("refuses nonsense but allows a long day", () => {
-    expect(hoursProblem(7.5)).toBeNull()
-    expect(hoursProblem(0)).toMatch(/more than 0/)
-    expect(hoursProblem(-2)).toMatch(/more than 0/)
-    expect(hoursProblem(25)).toMatch(/24 hours/)
-    expect(hoursProblem(Number.NaN)).toMatch(/number/)
-  })
-
-  it("warns on a long day without blocking it", () => {
-    expect(dayWarning(8)).toBeNull()
-    expect(dayWarning(13)).toMatch(/13h/)
-    expect(dayWarning(26)).toMatch(/more than 24/)
-  })
-
-  it("reads the durations people type", () => {
-    expect(parseHours("2h")).toBe(2)
-    expect(parseHours("90m")).toBe(1.5)
-    expect(parseHours("1h30m")).toBe(1.5)
-    expect(parseHours("1h30")).toBe(1.5)
-    expect(parseHours("1.5")).toBe(1.5)
-    expect(parseHours(" 3 ")).toBe(3)
-    expect(parseHours("")).toBeNull()
-    expect(parseHours("soon")).toBeNull()
   })
 })
 

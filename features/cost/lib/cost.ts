@@ -23,10 +23,6 @@ export interface SalaryParts {
   esi: number
 }
 
-export const MAX_HOURS_PER_DAY = 24
-/** Over this in one day and the UI warns; it is still allowed, because crunch weeks happen. */
-export const LONG_DAY_HOURS = 12
-
 /** What the company pays out for this person in a month, employer contributions included. */
 export function monthlyCost(s: SalaryParts): number {
   return round2(
@@ -129,34 +125,6 @@ export function splitWeek(entries: readonly HourEntry[], cost: number): WeekSpli
 export function costPerHour(cost: number, hours: number): number | null {
   if (!(hours > 0)) return null
   return round2(cost / hours)
-}
-
-/** Why a typed figure cannot be saved, or null when it is fine. */
-export function hoursProblem(hours: number): string | null {
-  if (!Number.isFinite(hours)) return "Enter hours as a number."
-  if (hours <= 0) return "Hours must be more than 0. Remove the row instead of entering 0."
-  if (hours > MAX_HOURS_PER_DAY) return `A day cannot hold more than ${MAX_HOURS_PER_DAY} hours.`
-  return null
-}
-
-/** Why a day's total is worth a second look, or null. Advice, not a refusal. */
-export function dayWarning(totalHours: number): string | null {
-  if (totalHours > MAX_HOURS_PER_DAY) return `That day now totals more than ${MAX_HOURS_PER_DAY}h.`
-  if (totalHours > LONG_DAY_HOURS) return `That day totals ${round2(totalHours)}h.`
-  return null
-}
-
-/** "2h", "90m", "1h30m", "1.5" -> decimal hours. Null when it is not a duration. */
-export function parseHours(raw: string): number | null {
-  const s = raw.trim().toLowerCase()
-  if (!s) return null
-  const hm = /^(\d+(?:\.\d+)?)h(?:\s*(\d+(?:\.\d+)?)m?)?$/.exec(s)
-  if (hm) return round2(Number(hm[1]) + (hm[2] ? Number(hm[2]) / 60 : 0))
-  const m = /^(\d+(?:\.\d+)?)m$/.exec(s)
-  if (m) return round2(Number(m[1]) / 60)
-  const plain = /^(\d+(?:\.\d+)?)$/.exec(s)
-  if (plain) return round2(Number(plain[1]))
-  return null
 }
 
 /** Indian grouping, no decimals: money this size is never read to the paisa. */

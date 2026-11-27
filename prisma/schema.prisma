@@ -605,8 +605,6 @@ model Employee {
 
   salaryStructure SalaryStructure?
   payrollRecords  PayrollRecord[]
-  hourEntries     EmployeeHourEntry[] @relation("HourEntryEmployee")
-  hourEntriesLogged EmployeeHourEntry[] @relation("HourEntryAuthor")
   weekCosts       EmployeeWeekCost[]  @relation("WeekCostEmployee")
   weekCostsLocked EmployeeWeekCost[]  @relation("WeekCostLockedBy")
 
@@ -1728,33 +1726,6 @@ model PayrollRecord {
   @@map("payroll_records")
 }
 
-/// One person's actual hours on one project for one day - the capture behind project cost. A week's
-/// pay is split across projects by each project's share of that week's hours.
-model EmployeeHourEntry {
-  tenantId    String   @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
-  id          String   @id @default(uuid()) @map("id")
-  employeeId  String   @map("employee_id")
-  /// Null = work on no project. It is overhead and is never charged to a project.
-  projectId   String?  @map("project_id")
-  workedOn    DateTime @map("worked_on") @db.Date
-  hours       Float    @map("hours")
-  note        String?  @map("note")
-  /// Who typed it: the person themselves, or a manager/HR filling in for them.
-  createdById String?  @map("created_by_id")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  employee  Employee  @relation("HourEntryEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
-  project   Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy Employee? @relation("HourEntryAuthor", fields: [createdById], references: [id], onDelete: SetNull)
-
-  @@unique([employeeId, workedOn, projectId])
-  @@index([employeeId, workedOn])
-  @@index([projectId, workedOn])
-  @@index([tenantId])
-  @@map("employee_hour_entries")
-}
-
 /// A week's cost frozen in place: the hours, the rate used and the money. Written when HR locks the
 /// week, so a later pay rise cannot rewrite history. An unlocked week is computed live instead.
 model EmployeeWeekCost {
@@ -1871,7 +1842,6 @@ model Project {
   aiSuggestions       ProjectAiSuggestion[]
   weeklyImpacts       TaskWeeklyImpact[]
   metrics             ProjectMetric[]
-  hourEntries         EmployeeHourEntry[]
   weekCosts           EmployeeWeekCost[]
 
   @@unique([tenantId, code])
@@ -2018,9 +1988,9 @@ model ContentCalendarEntry {
   id        String    @id @default(uuid()) @map("id")
   projectId String    @map("project_id")
   date      DateTime? @map("date") @db.Date
-  platform  String?   @map("platform") // Meta, Instagram, LinkedIn, YouTube â€¦
+  platform  String?   @map("platform") // Meta, Instagram, LinkedIn, YouTube Ã¢â‚¬Â¦
   theme     String?   @map("theme") // occasion / topic
-  format    String?   @map("format") // Reel, Static, Carousel, Poll, Video â€¦
+  format    String?   @map("format") // Reel, Static, Carousel, Poll, Video Ã¢â‚¬Â¦
   hook      String?   @map("hook") @db.Text
   content   String?   @map("content") @db.Text
   status    String    @default("PLANNED") @map("status") // PLANNED | IN_PROGRESS | READY | POSTED
@@ -3431,7 +3401,7 @@ model Evaluation {
   periodEnd       DateTime? @map("period_end") @db.Date
   dueDate         DateTime? @map("due_date") @db.Date
 
-  // PENDING â†’ SELF_DONE / MANAGER_DONE â†’ COMPLETED (both submitted)
+  // PENDING Ã¢â€ â€™ SELF_DONE / MANAGER_DONE Ã¢â€ â€™ COMPLETED (both submitted)
   status String @default("PENDING") @map("status")
 
   selfRatings        Json?     @map("self_ratings")
@@ -3763,7 +3733,7 @@ model SeoProperty {
   // NOT unique: one project can own many sites (e.g. KYG has 13 subdomains).
   projectId String @map("project_id")
 
-  label     String  @map("label") // "Main site", "Blog", "Careers" â€¦
+  label     String  @map("label") // "Main site", "Blog", "Careers" Ã¢â‚¬Â¦
   isPrimary Boolean @default(false) @map("is_primary")
 
   domain       String  @map("domain") // bare host, e.g. "digitallynext.com"

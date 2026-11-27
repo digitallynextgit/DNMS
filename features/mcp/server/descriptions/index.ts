@@ -9,6 +9,7 @@ import { PROJECT_CONTENT } from "./project-content"
 import { PROJECT_TOOLS } from "./project-tools"
 import { VOTES } from "./votes"
 import { OYD } from "./oyd"
+import { COST_METRICS } from "./cost-metrics"
 
 export type { DescriptionMap, EndpointDescription } from "./types"
 
@@ -22,4 +23,5 @@ export const ENDPOINT_DESCRIPTIONS: DescriptionMap = {
   ...PROJECT_TOOLS,
   ...VOTES,
   ...OYD,
+  ...COST_METRICS,
 }
