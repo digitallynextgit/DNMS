@@ -36,6 +36,7 @@ import {
   Wrench,
   Sparkles,
   Vote,
+  Timer,
 } from "lucide-react"
 
 import { ADMIN_DOCUMENT_ROLES, PERMISSIONS, VOTE_MANAGER_ROLES } from "@/lib/constants"
@@ -65,6 +66,7 @@ export const EMPLOYEE_ITEMS: NavItem[] = [
   { label: "My Attendance", href: "/attendance/me", icon: Clock },
   { label: "My Leave", href: "/leave", icon: CalendarDays },
   { label: "My Payslips", href: "/payroll/me", icon: DollarSign },
+  { label: "My Hours", href: "/cost/my-hours", icon: Timer },
   { label: "My Performance", href: "/performance/me", icon: Star },
   // Ungated: anyone can raise a flag; the page shows each person only what they may see.
   { label: "Own Your Deadline", href: "/oyd", icon: Flag },
@@ -218,6 +220,7 @@ export const HRMS_ITEMS: NavItem[] = [
     children: [
       { label: "Payroll Directory", href: "/payroll/payroll-directory" },
       { label: "Salary Structures", href: "/payroll/salary-structures" },
+      { label: "Project Cost", href: "/cost" },
     ],
   },
   {

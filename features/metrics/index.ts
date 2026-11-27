@@ -6,6 +6,7 @@ export {
   formatMetricValue,
   healthOf,
   movedWell,
+  shiftWeek,
   weekLabel,
   weekStartOf,
 } from "./lib/metrics"

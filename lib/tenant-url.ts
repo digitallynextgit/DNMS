@@ -14,6 +14,7 @@ export const TENANT_SCOPED_SEGMENTS: ReadonlySet<string> = new Set([
   "announcements",
   "attendance",
   "chat",
+  "cost",
   "dashboard",
   "documents",
   "employees",
