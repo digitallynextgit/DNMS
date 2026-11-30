@@ -93,6 +93,56 @@ export function parseScores(value: unknown): Record<string, number> {
   return out
 }
 
+/** Every date a round covers, first to last ("2026-12-03", ...). Empty when the dates are bad. */
+export function roundDays(start: Date | string, end: Date | string): string[] {
+  const valid = (v: Date | string) => !Number.isNaN(new Date(v).getTime())
+  if (!valid(start) || !valid(end)) return []
+  const a = toDateOnly(start)
+  const b = toDateOnly(end)
+  if (b < a) return []
+  const out: string[] = []
+  const d = new Date(`${a}T00:00:00.000Z`)
+  // 32 = the longest round roundDatesProblem allows, plus its first day.
+  while (out.length < 32) {
+    const day = d.toISOString().slice(0, 10)
+    if (day > b) break
+    out.push(day)
+    d.setUTCDate(d.getUTCDate() + 1)
+  }
+  return out
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * A round's scores by day, as stored: { days: { "2026-12-03": { [key]: 1-5 } } }. A round scored
+ * before days existed ({ [key]: 1-5 }) reads as its first day. Empty days are left out.
+ */
+export function parseDayScores(
+  value: unknown,
+  firstDay: string,
+): Record<string, Record<string, number>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const out: Record<string, Record<string, number>> = {}
+  const days = (value as Record<string, unknown>).days
+  if (days && typeof days === "object" && !Array.isArray(days)) {
+    for (const [day, scores] of Object.entries(days)) {
+      if (!DAY.test(day)) continue
+      const parsed = parseScores(scores)
+      if (Object.keys(parsed).length > 0) out[day] = parsed
+    }
+    return out
+  }
+  const legacy = parseScores(value)
+  if (Object.keys(legacy).length > 0 && DAY.test(firstDay)) out[firstDay] = legacy
+  return out
+}
+
+/** The stored form of a round's day scores. */
+export function dayScoresValue(byDay: Readonly<Record<string, Record<string, number>>>) {
+  return { days: byDay }
+}
+
 /** Mean of the round's visible columns that have a score; null when none do. */
 export function roundAverage(
   scores: Readonly<Record<string, number>>,
@@ -105,12 +155,26 @@ export function roundAverage(
   return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null
 }
 
+/** Mean of the day averages over the round's days; a day nobody scored does not drag it down. */
+export function roundAverageByDay(
+  byDay: Readonly<Record<string, Record<string, number>>>,
+  columns: readonly QuizColumn[],
+  days: readonly string[],
+): number | null {
+  const avgs = days
+    .map((d) => (byDay[d] ? roundAverage(byDay[d], columns) : null))
+    .filter((v): v is number => v !== null)
+  return avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null
+}
+
 /** Average of the round averages; a round nobody scored does not drag it down. */
 export function quizSummary(averages: readonly (number | null)[]) {
   const nums = averages.filter((v): v is number => v !== null)
   return {
     scored: nums.length,
-    average: nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : null,
+    average: nums.length
+      ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10
+      : null,
   }
 }
 

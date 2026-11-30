@@ -5598,9 +5598,9 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
     path: "/api/quiz-scorecards/rounds/[roundId]",
     methods: {
       PATCH: {
-        body: '{ scores?: { "<columnKey>": 1-5 | null } - null clears that column; note?: string | null }',
+        body: '{ day?: "YYYY-MM-DD" (required with scores; must be within the round), scores?: { "<columnKey>": 1-5 | null } - null clears that column on that day; note?: string | null }',
         guard: "withErrorHandler",
-        doc: "Score a quiz round, or change its note. HR, an admin or the person's reporting manager. Only the columns sent are touched, so one box can be saved on its own. Note: Who scored it and when are stamped on the first score and not changed after. An unknown column key is refused (422).",
+        doc: "Score one day of a quiz round, or change the round's note. A round has a row for every day from its start to its end date, each scored separately. HR, an admin or the person's reporting manager. Only the day and columns sent are touched, so one box can be saved on its own. Note: Who scored it and when are stamped on the first score and not changed after. An unknown column key is refused (422).",
         keywords: ["score quiz", "fill quiz", "quiz marks"],
       },
       DELETE: {

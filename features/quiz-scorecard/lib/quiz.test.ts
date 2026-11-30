@@ -6,10 +6,13 @@ import {
   columnKeyFor,
   isScore,
   parseColumns,
+  parseDayScores,
   parseScores,
   quizSummary,
   roundAverage,
+  roundAverageByDay,
   roundDatesProblem,
+  roundDays,
   roundLabel,
   type QuizColumn,
 } from "./quiz"
@@ -100,10 +103,13 @@ describe("editing the columns", () => {
   })
 
   it("keeps two columns apart when they are given the same name", () => {
-    const next = applyColumnEdit([], [
-      { key: null, label: "Quality", isActive: true },
-      { key: null, label: "Quality", isActive: true },
-    ])
+    const next = applyColumnEdit(
+      [],
+      [
+        { key: null, label: "Quality", isActive: true },
+        { key: null, label: "Quality", isActive: true },
+      ],
+    )
     expect(next.map((c) => c.key)).toEqual(["q.quality", "q.quality-2"])
   })
 
@@ -157,5 +163,71 @@ describe("the dates a round may have", () => {
   it("refuses an end before the start, and anything over a month", () => {
     expect(roundDatesProblem("2026-11-27", "2026-11-23")).toMatch(/before the start/)
     expect(roundDatesProblem("2026-01-01", "2026-03-01")).toMatch(/31 days/)
+  })
+})
+
+describe("the days of a round", () => {
+  it("lists every date from the start to the end, weekends included", () => {
+    expect(roundDays("2026-12-03", "2026-12-07")).toEqual([
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+    ])
+  })
+
+  it("crosses a month and a year", () => {
+    expect(roundDays("2026-12-30", "2027-01-02")).toEqual([
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+    ])
+  })
+
+  it("is one day for a one-day round, and nothing for bad dates", () => {
+    expect(roundDays("2026-12-03", "2026-12-03")).toEqual(["2026-12-03"])
+    expect(roundDays("2026-12-07", "2026-12-03")).toEqual([])
+    expect(roundDays("", "2026-12-03")).toEqual([])
+  })
+})
+
+describe("scores by day", () => {
+  it("reads the per-day form, dropping bad days, bad scores and empty days", () => {
+    expect(
+      parseDayScores(
+        {
+          days: {
+            "2026-12-03": { "q.what": 4, "q.how": 9 },
+            "2026-12-04": { "q.what": "5" },
+            "not-a-day": { "q.what": 3 },
+          },
+        },
+        "2026-12-03",
+      ),
+    ).toEqual({ "2026-12-03": { "q.what": 4 } })
+  })
+
+  it("reads a round scored before days existed as its first day", () => {
+    expect(parseDayScores({ "q.what": 4, "q.how": 3 }, "2026-11-23")).toEqual({
+      "2026-11-23": { "q.what": 4, "q.how": 3 },
+    })
+    expect(parseDayScores(null, "2026-11-23")).toEqual({})
+    expect(parseDayScores({}, "2026-11-23")).toEqual({})
+  })
+
+  it("averages the scored days only, so an unscored day does not drag it down", () => {
+    const four = cols("A", "B", "C", "D")
+    const k = four.map((c) => c.key)
+    const byDay = {
+      "2026-12-03": { [k[0]!]: 5, [k[1]!]: 5 },
+      "2026-12-04": { [k[0]!]: 3, [k[1]!]: 3 },
+    }
+    const days = roundDays("2026-12-03", "2026-12-07")
+    expect(roundAverageByDay(byDay, four, days)).toBe(4)
+    expect(roundAverageByDay({}, four, days)).toBeNull()
+    // A day outside the round never counts.
+    expect(roundAverageByDay({ "2026-12-09": { [k[0]!]: 1 } }, four, days)).toBeNull()
   })
 })

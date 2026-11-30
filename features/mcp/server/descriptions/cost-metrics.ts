@@ -7,8 +7,7 @@ export const COST_METRICS: DescriptionMap = {
   "GET /api/cost/board": {
     summary:
       "What each project cost in people for one week, and where each person's week went. A week's full cost to company (salary components plus employer PF and ESI, spread monthly x 12 / 52) is split across the projects they allocated hours to, by each project's share of those hours. Hours on no project are overhead: they get no cost line, and the projects that person did work on carry the cost. Approved unpaid leave reduces the week before it is split.",
-    query:
-      "week: any YYYY-MM-DD inside the week (defaults to this week; it snaps to the Monday)",
+    query: "week: any YYYY-MM-DD inside the week (defaults to this week; it snaps to the Monday)",
     keywords: [
       "project cost",
       "what does this project cost",
@@ -76,8 +75,8 @@ export const COST_METRICS: DescriptionMap = {
   },
   "PATCH /api/quiz-scorecards/rounds/[roundId]": {
     summary:
-      "Score a quiz round, or change its note. HR, an admin or the person's reporting manager. Only the columns sent are touched, so one box can be saved on its own.",
-    body: '{ scores?: { "<columnKey>": 1-5 | null } - null clears that column; note?: string | null }',
+      "Score one day of a quiz round, or change the round's note. A round has a row for every day from its start to its end date, each scored separately. HR, an admin or the person's reporting manager. Only the day and columns sent are touched, so one box can be saved on its own.",
+    body: '{ day?: "YYYY-MM-DD" (required with scores; must be within the round), scores?: { "<columnKey>": 1-5 | null } - null clears that column on that day; note?: string | null }',
     keywords: ["score quiz", "fill quiz", "quiz marks"],
     notes:
       "Who scored it and when are stamped on the first score and not changed after. An unknown column key is refused (422).",

@@ -48,6 +48,8 @@ export function useScoreQuizRound(employeeId: string) {
         ...body
       }: {
         roundId: string
+        /** "2026-12-03": the day the scores are for. */
+        day?: string
         scores?: Record<string, number | null>
         note?: string | null
       }) => apiFetch(`/api/quiz-scorecards/rounds/${roundId}`, json("PATCH", body)),

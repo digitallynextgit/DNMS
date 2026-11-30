@@ -15,8 +15,8 @@ export interface QuizRound {
   endDate: string
   /** This round's own column list, hidden ones included. */
   columns: QuizColumn[]
-  /** By column key, 1-5. */
-  scores: Record<string, number>
+  /** By day ("2026-12-03"), then by column key, 1-5. Only days inside the round, only scored ones. */
+  scoresByDay: Record<string, Record<string, number>>
   note: string | null
   scoredBy: QuizPerson | null
   scoredAt: string | null

@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { FormDialog } from "@/components/shared/form-dialog"
+import { DateField } from "@/components/shared/date-field"
 import { ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { ListSkeleton } from "@/components/shared/loading-skeleton"
 import { EmptyState } from "@/components/shared/empty-state"
@@ -16,7 +17,9 @@ import {
   isScore,
   quizSummary,
   roundAverage,
+  roundAverageByDay,
   roundDatesProblem,
+  roundDays,
   roundLabel,
   type QuizColumn,
 } from "../lib/quiz"
@@ -61,7 +64,11 @@ export function QuizScorecard({ employeeId }: { employeeId: string }) {
   if (card.isLoading) return <ListSkeleton />
   if (!data) return <EmptyState title="Not available" description="This card could not be read." />
 
-  const summary = quizSummary(rounds.map((r) => roundAverage(r.scores, r.columns)))
+  const summary = quizSummary(
+    rounds.map((r) =>
+      roundAverageByDay(r.scoresByDay, r.columns, roundDays(r.startDate, r.endDate)),
+    ),
+  )
 
   return (
     <div className="flex flex-col gap-4">
@@ -107,7 +114,9 @@ export function QuizScorecard({ employeeId }: { employeeId: string }) {
             canEdit={data.canEdit}
             canManage={data.canManage}
             busy={score.isPending}
-            onScore={(key, value) => score.mutate({ roundId: round.id, scores: { [key]: value } })}
+            onScore={(day, key, value) =>
+              score.mutate({ roundId: round.id, day, scores: { [key]: value } })
+            }
             onNote={(note) => score.mutate({ roundId: round.id, note })}
             onColumns={() => setColumnsFor(round)}
             onRemove={() => setRemoving(round)}
@@ -165,13 +174,14 @@ function RoundTable({
   canEdit: boolean
   canManage: boolean
   busy: boolean
-  onScore: (key: string, value: number | null) => void
+  onScore: (day: string, key: string, value: number | null) => void
   onNote: (note: string | null) => void
   onColumns: () => void
   onRemove: () => void
 }) {
   const shown = round.columns.filter((c) => c.isActive)
-  const average = roundAverage(round.scores, round.columns)
+  const days = roundDays(round.startDate, round.endDate)
+  const average = roundAverageByDay(round.scoresByDay, round.columns, days)
   // The server is the authority: the draft is kept beside the value it was taken from, so a save
   // made elsewhere replaces a stale box without an effect that re-renders twice.
   const serverNote = round.note ?? ""
@@ -226,6 +236,7 @@ function RoundTable({
           <table className="w-full min-w-[34rem] text-sm">
             <thead className="text-muted-foreground border-b text-xs">
               <tr>
+                <th className="w-28 px-3 py-2 text-left font-medium">Day</th>
                 {shown.map((c) => (
                   <th key={c.key} className="px-3 py-2 text-left font-medium">
                     {c.label}
@@ -235,22 +246,57 @@ function RoundTable({
               </tr>
             </thead>
             <tbody>
-              <tr>
-                {shown.map((c) => (
-                  <td key={c.key} className="px-3 py-2">
-                    <ScoreBox
-                      value={round.scores[c.key] ?? null}
-                      label={c.label}
-                      disabled={!canEdit || busy}
-                      onChange={(v) => onScore(c.key, v)}
-                    />
-                  </td>
-                ))}
-                <td className={cn("px-3 py-2 text-right text-base font-semibold", toneOf(average))}>
-                  {average === null ? "-" : Math.round(average * 10) / 10}
-                </td>
-              </tr>
+              {days.map((day) => {
+                const scores = round.scoresByDay[day] ?? {}
+                const dayAverage = roundAverage(scores, round.columns)
+                return (
+                  <tr key={day} className="border-b last:border-b-0">
+                    <th scope="row" className="px-3 py-2 text-left text-xs font-medium">
+                      {dayLabel(day)}
+                    </th>
+                    {shown.map((c) => (
+                      <td key={c.key} className="px-3 py-2">
+                        <ScoreBox
+                          value={scores[c.key] ?? null}
+                          label={`${dayLabel(day)}, ${c.label}`}
+                          disabled={!canEdit || busy}
+                          onChange={(v) => onScore(day, c.key, v)}
+                        />
+                      </td>
+                    ))}
+                    <td
+                      className={cn(
+                        "px-3 py-2 text-right font-semibold tabular-nums",
+                        toneOf(dayAverage),
+                      )}
+                    >
+                      {dayAverage === null ? "-" : Math.round(dayAverage * 10) / 10}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
+            {days.length > 1 && (
+              <tfoot className="bg-muted/40 border-t">
+                <tr>
+                  <th
+                    scope="row"
+                    colSpan={shown.length + 1}
+                    className="text-muted-foreground px-3 py-2 text-right text-xs font-medium"
+                  >
+                    Round average
+                  </th>
+                  <td
+                    className={cn(
+                      "px-3 py-2 text-right text-base font-semibold tabular-nums",
+                      toneOf(average),
+                    )}
+                  >
+                    {average === null ? "-" : Math.round(average * 10) / 10}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
 
@@ -274,6 +320,16 @@ function RoundTable({
       </CardContent>
     </Card>
   )
+}
+
+/** "Thu 3 Dec" for a round's row. */
+function dayLabel(day: string): string {
+  return new Date(`${day}T00:00:00.000Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  })
 }
 
 /** 1-5, or blank. A box typed empty clears the score rather than storing a zero. */
@@ -301,10 +357,13 @@ function ScoreBox({
       value={raw}
       disabled={disabled}
       inputMode="numeric"
+      pattern="[1-5]"
       aria-label={`${label} score, 1 to 5`}
       title={QUIZ_SCORING_GUIDE.map((g) => `${g.score} ${g.label}`).join(" · ")}
       placeholder="-"
-      onChange={(e) => setRaw(e.target.value)}
+      // Numbers only: a key other than 1-5 (letters, 0, 6-9, signs) is simply not taken; the last
+      // digit typed wins, so changing a 3 to a 4 needs no delete first.
+      onChange={(e) => setRaw(e.target.value.replace(/[^1-5]/g, "").slice(-1))}
       onBlur={() => {
         const next = raw.trim()
         if (next === "") {
@@ -361,24 +420,24 @@ function AddRoundDialog({
       }}
     >
       <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label htmlFor="quiz-start">From</Label>
-          <Input
-            id="quiz-start"
-            type="date"
+        <div className="space-y-1">
+          <Label>From</Label>
+          <DateField
             value={range.start}
-            onChange={(e) => setRange((r) => ({ ...r, start: e.target.value }))}
-            className="mt-1"
+            onChange={(start) => setRange((r) => ({ ...r, start }))}
+            placeholder="First day"
+            modal
           />
         </div>
-        <div>
-          <Label htmlFor="quiz-end">To</Label>
-          <Input
-            id="quiz-end"
-            type="date"
+        <div className="space-y-1">
+          <Label>To</Label>
+          <DateField
             value={range.end}
-            onChange={(e) => setRange((r) => ({ ...r, end: e.target.value }))}
-            className="mt-1"
+            onChange={(end) => setRange((r) => ({ ...r, end }))}
+            placeholder="Last day"
+            // No end before the start.
+            disabled={(d) => !!range.start && d < new Date(`${range.start}T00:00:00`)}
+            modal
           />
         </div>
       </div>

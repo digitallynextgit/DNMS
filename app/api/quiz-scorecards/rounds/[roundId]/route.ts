@@ -4,7 +4,11 @@ import { removeQuizRound, scoreQuizRound } from "@/features/quiz-scorecard/serve
 
 export const PATCH = withErrorHandler(
   async (req: NextRequest, ctx: { params: Record<string, string> }) => {
-    const body = (await req.json()) as { scores?: Record<string, unknown>; note?: string | null }
+    const body = (await req.json()) as {
+      day?: string
+      scores?: Record<string, unknown>
+      note?: string | null
+    }
     return respond(await scoreQuizRound(ctx.params.roundId!, body))
   },
 )

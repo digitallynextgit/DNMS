@@ -14,10 +14,12 @@ import {
   MAX_LABEL,
   MAX_NOTE,
   applyColumnEdit,
+  dayScoresValue,
   isScore,
   parseColumns,
-  parseScores,
+  parseDayScores,
   roundDatesProblem,
+  roundDays,
   type QuizColumn,
 } from "../lib/quiz"
 import type { QuizColumnsResponse, QuizRound, QuizScorecardResponse } from "../types"
@@ -78,6 +80,13 @@ type RoundRow = {
   scoredBy: { id: string; firstName: string; lastName: string | null } | null
 }
 
+/** Stored day scores, keeping only the days the round covers. */
+function scoresByDayOf(r: Pick<RoundRow, "scores" | "startDate" | "endDate">) {
+  const days = roundDays(r.startDate, r.endDate)
+  const all = parseDayScores(r.scores, days[0] ?? "")
+  return Object.fromEntries(days.filter((d) => all[d]).map((d) => [d, all[d]!]))
+}
+
 function toRound(r: RoundRow, fallback: QuizColumn[]): QuizRound {
   return {
     id: r.id,
@@ -86,7 +95,7 @@ function toRound(r: RoundRow, fallback: QuizColumn[]): QuizRound {
     endDate: toDateOnly(r.endDate),
     // A round written before a column list existed falls back to today's default rather than none.
     columns: parseColumns(r.columns) ?? fallback,
-    scores: parseScores(r.scores),
+    scoresByDay: scoresByDayOf(r),
     note: r.note,
     scoredBy: r.scoredBy
       ? { id: r.scoredBy.id, firstName: r.scoredBy.firstName, lastName: r.scoredBy.lastName ?? "" }
@@ -206,10 +215,10 @@ export async function addQuizRound(
   })
 }
 
-/** Score a round, or change its note. Only the keys sent are touched. */
+/** Score one day of a round, or change its note. Only the day and keys sent are touched. */
 export async function scoreQuizRound(
   roundId: string,
-  input: { scores?: Record<string, unknown>; note?: string | null },
+  input: { day?: string; scores?: Record<string, unknown>; note?: string | null },
 ): Promise<ActionResult<QuizRound>> {
   return runAction(async () => {
     const session = await requireSession()
@@ -224,25 +233,38 @@ export async function scoreQuizRound(
 
     const columns = parseColumns(existing.columns) ?? (await defaultColumns())
     const keys = new Set(columns.map((c) => c.key))
-    const next = parseScores(existing.scores)
+    const byDay = scoresByDayOf(existing)
+    const sent = Object.entries(input.scores ?? {})
 
-    for (const [key, value] of Object.entries(input.scores ?? {})) {
-      if (!keys.has(key)) throw new ActionError(`Unknown column: ${key}`, 422)
-      // null clears a score; anything else must be a real 1-5.
-      if (value === null) delete next[key]
-      else if (isScore(value)) next[key] = value
-      else throw new ActionError("A score must be a whole number from 1 to 5", 422)
+    if (sent.length > 0) {
+      const day = typeof input.day === "string" ? input.day.slice(0, 10) : ""
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        throw new ActionError("Say which day the scores are for", 422)
+      }
+      if (!roundDays(existing.startDate, existing.endDate).includes(day)) {
+        throw new ActionError("That day is not part of this round", 422)
+      }
+      const scores = { ...(byDay[day] ?? {}) }
+      for (const [key, value] of sent) {
+        if (!keys.has(key)) throw new ActionError(`Unknown column: ${key}`, 422)
+        // null clears a score; anything else must be a real 1-5.
+        if (value === null) delete scores[key]
+        else if (isScore(value)) scores[key] = value
+        else throw new ActionError("A score must be a whole number from 1 to 5", 422)
+      }
+      if (Object.keys(scores).length > 0) byDay[day] = scores
+      else delete byDay[day]
     }
 
     if (input.note !== undefined && (input.note?.length ?? 0) > MAX_NOTE) {
       throw new ActionError(`Keep the note under ${MAX_NOTE} characters`, 422)
     }
 
-    const firstScore = existing.scoredAt === null && Object.keys(next).length > 0
+    const firstScore = existing.scoredAt === null && Object.keys(byDay).length > 0
     const round = await db.quizScorecardRound.update({
       where: { id: roundId },
       data: {
-        scores: next as unknown as Prisma.InputJsonValue,
+        scores: dayScoresValue(byDay) as unknown as Prisma.InputJsonValue,
         ...(input.note !== undefined && { note: input.note?.trim() || null }),
         ...(firstScore && { scoredById: session.user.id, scoredAt: new Date() }),
       },
