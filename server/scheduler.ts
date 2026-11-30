@@ -61,6 +61,11 @@ const PLANNER_EARLIEST_HOUR = 9
 const SHOPIFY_INTERVAL_MS = 15 * 60_000
 const SHOPIFY_FIRST_RUN_DELAY_MS = 300_000
 
+// Photo Gallery imports from Google Drive: each tick copies files for up to ~40s, so a big folder
+// drains over many ticks and a restart just resumes from the queue in the database.
+const GALLERY_IMPORT_INTERVAL_MS = 15_000
+const GALLERY_IMPORT_FIRST_RUN_DELAY_MS = 25_000
+
 const FIRST_RUN_DELAY_MS = 15_000
 
 // On globalThis so dev hot-reload doesn't start duplicate intervals.
@@ -91,6 +96,8 @@ const globalForScheduler = globalThis as unknown as {
   entrySummaryRunning?: boolean
   shopifyTimer?: NodeJS.Timeout
   shopifyRunning?: boolean
+  galleryImportTimer?: NodeJS.Timeout
+  galleryImportRunning?: boolean
 }
 
 export function startTaskReminderScheduler(): void {
@@ -675,5 +682,62 @@ async function shopifyTick(): Promise<void> {
     console.error("[scheduler] shopify sync failed:", err)
   } finally {
     globalForScheduler.shopifyRunning = false
+  }
+}
+
+/** Copies queued Google Drive photos into their gallery albums. */
+export function startGalleryImportScheduler(): void {
+  if (globalForScheduler.galleryImportTimer) return
+  if (process.env.DISABLE_INLINE_SCHEDULER === "1") {
+    console.log("[scheduler] gallery imports disabled (DISABLE_INLINE_SCHEDULER=1)")
+    return
+  }
+
+  const timer = setInterval(galleryImportTick, GALLERY_IMPORT_INTERVAL_MS)
+  timer.unref?.()
+  globalForScheduler.galleryImportTimer = timer
+
+  const first = setTimeout(galleryImportTick, GALLERY_IMPORT_FIRST_RUN_DELAY_MS)
+  first.unref?.()
+
+  console.log("[scheduler] gallery imports started (every 15s)")
+}
+
+/** A pass right away, so a just-started import shows photos before the next beat. Shares the
+ *  running flag, so it never overlaps a scheduled pass. */
+export function kickGalleryImportQueue(): void {
+  if (process.env.DISABLE_INLINE_SCHEDULER === "1") return
+  void galleryImportTick()
+}
+
+async function galleryImportTick(): Promise<void> {
+  if (globalForScheduler.galleryImportRunning) return
+  globalForScheduler.galleryImportRunning = true
+  try {
+    await forEachTenant("gallery-import", async () => {
+      const { db } = await import("@/server/db")
+      // Checked before importing the Drive and image modules. SENDING rows matter too: a worker
+      // that died leaves them for the requeue.
+      const [active, inFlight] = await Promise.all([
+        db.galleryImport.count({ where: { status: { in: ["QUEUED", "RUNNING"] } } }),
+        db.galleryImportItem.count({ where: { status: "SENDING" } }),
+      ])
+      if (active === 0 && inFlight === 0) return
+
+      const { runGalleryImportTick } =
+        await import("@/features/noticeboard/server/gallery-import.service")
+      const r = await runGalleryImportTick()
+      if (r.imported || r.skipped || r.failed || r.requeued) {
+        console.log(
+          `[scheduler] gallery import: ${r.imported} imported, ${r.skipped} skipped, ` +
+            `${r.failed} failed across ${r.imports} import(s)` +
+            (r.requeued ? `, ${r.requeued} re-queued` : ""),
+        )
+      }
+    })
+  } catch (err) {
+    console.error("[scheduler] gallery import failed:", err)
+  } finally {
+    globalForScheduler.galleryImportRunning = false
   }
 }

@@ -506,7 +506,8 @@ export default function BirthdayOverlay({ shows }: { shows: BirthdayShowProps[] 
               setIndex(0)
             }}
             title="Replay your birthday wish"
-            className="fixed right-5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-full bg-gradient-to-r from-pink-500 to-amber-400 py-2 pr-4 pl-3 text-sm font-medium text-white shadow-lg shadow-pink-500/30 md:bottom-5"
+            // Left of the Targets button when it shows (it sets the variable), else in the corner.
+            className="fixed right-[var(--targets-fab-space,1.25rem)] bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-full bg-gradient-to-r from-pink-500 to-amber-400 py-2 pr-4 pl-3 text-sm font-medium text-white shadow-lg shadow-pink-500/30 md:bottom-5"
             initial={{ opacity: 0, scale: 0.6 }}
             animate={{ opacity: 1, scale: 1, transition: { delay: 0.6, type: "spring" } }}
             exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.2 } }}

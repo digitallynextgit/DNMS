@@ -7,6 +7,7 @@ import "dotenv/config"
 // The app's client: Prisma 7 needs the driver adapter that server/db.ts sets up.
 import { db as prisma } from "@/server/db"
 import { PERMISSION_DEFINITIONS } from "@/lib/constants"
+import { PROJECT_CONTROLLER_PERMISSIONS } from "@/lib/role-catalogue"
 import { forEachTenant } from "@/server/tenant-jobs"
 
 /** Extra scopes a named role should hold (beyond what it already has). */
@@ -24,6 +25,9 @@ const ROLE_GRANTS: Record<string, string[]> = {
   ],
   // payroll:read self-scopes to the caller's own records; running an exit stays with hr_manager.
   hr_employee: ["payroll:read", "onboarding:read", "exit:read"],
+  // Projects and Clients like admin, plus employee self-service. The role itself comes from the
+  // 20261130100000_project_controller_role migration; this only tops its grants up.
+  project_controller: [...PROJECT_CONTROLLER_PERMISSIONS],
 }
 
 async function main() {

@@ -1,5 +1,6 @@
 // Escalation ladder: unacknowledged alerts climb every ESCALATE_AFTER_MINUTES - level 0 the
-// project's developers, 1 + the account manager, 2 + admins (each rung keeps the ones below).
+// project's developers, 1 + the account manager, 2 + admins and Project Controllers (each rung
+// keeps the ones below).
 // Every alert goes in-app (with push) and by email. Acknowledging freezes the ladder; only the
 // site recovering or the renewal date moving closes an alert.
 
@@ -25,8 +26,11 @@ export type EscalationLevel = 0 | 1 | 2
 export const LEVEL_LABELS: Record<EscalationLevel, string> = {
   0: "the project team",
   1: "the Account Manager",
-  2: "Admin",
+  2: "Admin and the Project Controllers",
 }
+
+/** Rung 2: who runs every project. admin_ stays out - it is a silent watch account. */
+const TOP_RUNG_ROLES: string[] = [SYSTEM_ROLES.ADMIN, SYSTEM_ROLES.PROJECT_CONTROLLER]
 
 /** Employee ids to notify at `level` - deduped and cumulative. */
 export async function audienceFor(input: {
@@ -57,12 +61,12 @@ export async function audienceFor(input: {
     }
   }
 
-  // Level 2: admins.
+  // Level 2: admins and Project Controllers.
   if (input.level >= 2) {
     const admins = await db.employee.findMany({
       where: {
         isActive: true,
-        employeeRoles: { some: { role: { name: SYSTEM_ROLES.ADMIN } } },
+        employeeRoles: { some: { role: { name: { in: TOP_RUNG_ROLES } } } },
       },
       select: { id: true },
     })

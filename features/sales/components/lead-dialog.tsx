@@ -175,6 +175,7 @@ export function LeadDialog({
                 lead?.assignee ? `${lead.assignee.firstName} ${lead.assignee.lastName}` : undefined
               }
               placeholder="Who works this lead"
+              source="people"
             />
           </div>
         )}

@@ -25,14 +25,19 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AvatarDisplay } from "@/components/shared/avatar-display"
 import { apiFetch } from "@/lib/api-fetch"
+import { PERMISSIONS } from "@/lib/constants"
 import { cn, formatCurrency } from "@/lib/utils"
-import { projectHref } from "@/features/projects/lib/project-href"
+import { usePermissions } from "@/features/admin/hooks/use-permissions"
+import { myWorkHref, projectHref } from "@/features/projects/lib/project-href"
+import { leadershipSections } from "../lib/leadership-access"
 import type {
   LeadPerson,
   LeadershipDashboard as Data,
   ProjectAttention,
   ScoredLead,
 } from "../server/leadership.queries"
+
+type Approvals = NonNullable<Data["approvals"]>
 
 type Tone = "good" | "warn" | "bad"
 
@@ -47,6 +52,35 @@ const TONE_BAR: Record<Tone, string> = {
   bad: "bg-red-500",
 }
 const scoreToneOf = (s: number): Tone => (s >= 80 ? "good" : s >= 60 ? "warn" : "bad")
+
+/** Today's counters side by side, however many the viewer may see. */
+const STAT_COLS = ["", "grid-cols-1", "grid-cols-2", "grid-cols-3"] as const
+
+/** A person's profile, or their My Work sheet for a viewer who can't open profiles. */
+function usePersonHref(): (p: { id: string; slug: string }) => string {
+  const { can } = usePermissions()
+  const profiles = can(PERMISSIONS.EMPLOYEE_READ)
+  return (p) => (profiles ? `/employees/${p.slug}` : myWorkHref({}, p.id))
+}
+
+/** "2 leave · 1 WFH · 0 resignations", naming only the queues the viewer sees. */
+function waitingSummary(a: Approvals): string {
+  return [
+    a.leave !== undefined && `${a.leave} leave`,
+    a.wfh !== undefined && `${a.wfh} WFH`,
+    a.resignations !== undefined &&
+      `${a.resignations} resignation${a.resignations === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+/** Leave unless only WFH is waiting; resignations when that is all the viewer sees. */
+function waitingHref(a: Approvals): string {
+  if (a.leave !== undefined && (a.leave > 0 || !a.wfh)) return "/leave/leave-directory"
+  if (a.wfh !== undefined) return "/wfh/requests"
+  return "/resignations"
+}
 
 /** A headline number that opens where it comes from. */
 function Tile({
@@ -276,6 +310,7 @@ function PeopleList({
   people: LeadPerson[]
   more?: { href: string; label: string }
 }) {
+  const personHref = usePersonHref()
   if (people.length === 0) return null
   const shown = people.slice(0, 8)
   return (
@@ -289,7 +324,7 @@ function PeopleList({
         {shown.map((p) => (
           <li key={p.id}>
             <Link
-              href={`/employees/${p.slug}`}
+              href={personHref(p)}
               className="hover:bg-muted/40 flex items-center gap-2 rounded-sm px-1.5 py-1 transition-colors"
               title={[p.name, p.note ?? p.department].filter(Boolean).join(" - ")}
             >
@@ -316,7 +351,7 @@ function PeopleList({
   )
 }
 
-function ScoreRow({ r, rank }: { r: ScoredLead; rank: number }) {
+function ScoreRow({ r, rank, href }: { r: ScoredLead; rank: number; href: string }) {
   const s = r.score.score ?? 0
   const tone = scoreToneOf(s)
   const bits = [
@@ -332,10 +367,7 @@ function ScoreRow({ r, rank }: { r: ScoredLead; rank: number }) {
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <Link
-            href={`/employees/${r.slug}`}
-            className="truncate text-sm font-medium hover:underline"
-          >
+          <Link href={href} className="truncate text-sm font-medium hover:underline">
             {r.name}
           </Link>
           <span className={cn("shrink-0 text-sm font-semibold tabular-nums", TONE_TEXT[tone])}>
@@ -355,6 +387,7 @@ function ScoreRow({ r, rank }: { r: ScoredLead; rank: number }) {
 }
 
 function ScoreColumn({ title, rows, empty }: { title: string; rows: ScoredLead[]; empty: string }) {
+  const personHref = usePersonHref()
   return (
     <div className="min-w-0 flex-1">
       <p className="text-muted-foreground px-4 pt-3 pb-1 text-[11px] font-medium tracking-wide uppercase">
@@ -365,7 +398,7 @@ function ScoreColumn({ title, rows, empty }: { title: string; rows: ScoredLead[]
       ) : (
         <ol className="divide-border/60 divide-y">
           {rows.map((r, i) => (
-            <ScoreRow key={r.id} r={r} rank={i + 1} />
+            <ScoreRow key={r.id} r={r} rank={i + 1} href={personHref(r)} />
           ))}
         </ol>
       )}
@@ -405,8 +438,10 @@ function HrTile({
   )
 }
 
-/** The admin's home page: the company today and what needs a decision or a look. */
+/** The leadership home page: the company today and what needs a decision or a look. HR parts
+ *  arrive only with their scopes, so a Project Controller sees the project side alone. */
 export function LeadershipDashboard() {
+  const { can } = usePermissions()
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["dashboard-leadership"],
     queryFn: () => apiFetch<{ data: Data }>("/api/dashboard/leadership").then((r) => r.data),
@@ -422,24 +457,33 @@ export function LeadershipDashboard() {
     )
   }
   if (isLoading || !data) {
+    // The same shape the data will take: no people row for a viewer without HR scopes.
+    const see = leadershipSections(can)
+    const todayPanel = see.attendance || see.leave || see.wfh
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, i) => (
+          {Array.from({ length: todayPanel || see.resignations ? 8 : 4 }).map((_, i) => (
             <Skeleton key={i} className="h-28 rounded-sm" />
           ))}
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
-          <Skeleton className="h-80 rounded-sm lg:col-span-2" />
-          <Skeleton className="h-80 rounded-sm" />
+          <Skeleton
+            className={cn("h-80 rounded-sm", todayPanel ? "lg:col-span-2" : "lg:col-span-3")}
+          />
+          {todayPanel && <Skeleton className="h-80 rounded-sm" />}
         </div>
       </div>
     )
   }
 
   const { people, attendance, approvals, projects, performance, hr } = data
-  const waiting = approvals.leave + approvals.wfh + approvals.resignations
-  const fullAway = people.away.filter((p) => p.note !== "Half day").length
+  const waiting = approvals
+    ? (approvals.leave ?? 0) + (approvals.wfh ?? 0) + (approvals.resignations ?? 0)
+    : 0
+  const fullAway = people.away?.filter((p) => p.note !== "Half day").length ?? 0
+  // The Today panel lists only what the viewer may see, and goes when that is nothing.
+  const todayStats = [attendance, people.away, people.wfh].filter(Boolean).length
 
   return (
     <div className="space-y-4">
@@ -450,42 +494,48 @@ export function LeadershipDashboard() {
         </div>
       )}
 
-      {/* Two rows of four: the people today, then the work. */}
+      {/* Rows of four: the people today (with HR scopes), then the work. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile
-          href="/attendance/attendance-directory"
-          title="In today"
-          value={attendance.in}
-          suffix={`of ${attendance.expected}`}
-          sub={`${attendance.notIn.length} not in yet${attendance.halfDay ? ` · ${attendance.halfDay} half day` : ""}`}
-          icon={Clock}
-          tone={attendance.notIn.length > 0 ? "warn" : "good"}
-        />
-        <Tile
-          href="/leave/leave-directory"
-          title="Away today"
-          value={fullAway}
-          suffix={`of ${people.working}`}
-          sub={fullAway === 0 ? "Nobody is on leave" : "On leave or a holiday"}
-          icon={CalendarOff}
-        />
-        <Tile
-          href="/wfh/requests"
-          title="Working from home"
-          value={people.wfh.length}
-          sub={people.wfh.length === 0 ? "Everyone is at the office" : "Approved for today"}
-          icon={Home}
-        />
-        <Tile
-          href={
-            approvals.leave > 0 || approvals.wfh === 0 ? "/leave/leave-directory" : "/wfh/requests"
-          }
-          title="Waiting for a decision"
-          value={waiting}
-          sub={`${approvals.leave} leave · ${approvals.wfh} WFH · ${approvals.resignations} resignation${approvals.resignations === 1 ? "" : "s"}`}
-          icon={Inbox}
-          tone={waiting > 0 ? "warn" : undefined}
-        />
+        {attendance && (
+          <Tile
+            href="/attendance/attendance-directory"
+            title="In today"
+            value={attendance.in}
+            suffix={`of ${attendance.expected}`}
+            sub={`${attendance.notIn.length} not in yet${attendance.halfDay ? ` · ${attendance.halfDay} half day` : ""}`}
+            icon={Clock}
+            tone={attendance.notIn.length > 0 ? "warn" : "good"}
+          />
+        )}
+        {people.away && people.working !== undefined && (
+          <Tile
+            href="/leave/leave-directory"
+            title="Away today"
+            value={fullAway}
+            suffix={`of ${people.working}`}
+            sub={fullAway === 0 ? "Nobody is on leave" : "On leave or a holiday"}
+            icon={CalendarOff}
+          />
+        )}
+        {people.wfh && (
+          <Tile
+            href="/wfh/requests"
+            title="Working from home"
+            value={people.wfh.length}
+            sub={people.wfh.length === 0 ? "Everyone is at the office" : "Approved for today"}
+            icon={Home}
+          />
+        )}
+        {approvals && (
+          <Tile
+            href={waitingHref(approvals)}
+            title="Waiting for a decision"
+            value={waiting}
+            sub={waitingSummary(approvals)}
+            icon={Inbox}
+            tone={waiting > 0 ? "warn" : undefined}
+          />
+        )}
         <Tile
           href="/projects/my-projects"
           title="Active projects"
@@ -526,7 +576,7 @@ export function LeadershipDashboard() {
           title="Projects needing a look"
           hint="Worst first - click a number to open those items."
           more={{ href: "/projects/my-projects", label: "All projects" }}
-          className="lg:col-span-2"
+          className={todayStats > 0 ? "lg:col-span-2" : "lg:col-span-3"}
         >
           {projects.attention.length === 0 ? (
             <p className="text-muted-foreground px-5 py-8 text-center text-sm">
@@ -549,35 +599,48 @@ export function LeadershipDashboard() {
           )}
         </Panel>
 
-        <Panel title="Today" hint="Who is in, away or working from home.">
-          <div className="space-y-4 p-5">
-            <div className="grid grid-cols-3 gap-2">
-              <TodayStat icon={Clock} label="Not in yet" n={attendance.notIn.length} tone="warn" />
-              <TodayStat icon={CalendarOff} label="Away" n={people.away.length} />
-              <TodayStat icon={Home} label="WFH" n={people.wfh.length} />
-            </div>
-            <PeopleList
-              title="Not in yet"
-              people={attendance.notIn}
-              more={{ href: "/attendance/attendance-directory", label: "see attendance" }}
-            />
-            <PeopleList title="Away" people={people.away} />
-            <PeopleList title="Working from home" people={people.wfh} />
-            {people.birthdays.length > 0 && (
-              <div>
-                <p className="text-muted-foreground mb-1.5 flex items-center gap-1.5 text-[11px] font-medium tracking-wide uppercase">
-                  <Cake className="h-3.5 w-3.5" /> Birthdays today
-                </p>
-                <PeopleList title="" people={people.birthdays} />
+        {todayStats > 0 && (
+          <Panel title="Today" hint="Who is in, away or working from home.">
+            <div className="space-y-4 p-5">
+              <div className={cn("grid gap-2", STAT_COLS[todayStats])}>
+                {attendance && (
+                  <TodayStat
+                    icon={Clock}
+                    label="Not in yet"
+                    n={attendance.notIn.length}
+                    tone="warn"
+                  />
+                )}
+                {people.away && (
+                  <TodayStat icon={CalendarOff} label="Away" n={people.away.length} />
+                )}
+                {people.wfh && <TodayStat icon={Home} label="WFH" n={people.wfh.length} />}
               </div>
-            )}
-            {attendance.notIn.length === 0 &&
-              people.away.length === 0 &&
-              people.wfh.length === 0 && (
-                <p className="text-muted-foreground text-center text-sm">Everyone is in today.</p>
+              {attendance && (
+                <PeopleList
+                  title="Not in yet"
+                  people={attendance.notIn}
+                  more={{ href: "/attendance/attendance-directory", label: "see attendance" }}
+                />
               )}
-          </div>
-        </Panel>
+              {people.away && <PeopleList title="Away" people={people.away} />}
+              {people.wfh && <PeopleList title="Working from home" people={people.wfh} />}
+              {people.birthdays && people.birthdays.length > 0 && (
+                <div>
+                  <p className="text-muted-foreground mb-1.5 flex items-center gap-1.5 text-[11px] font-medium tracking-wide uppercase">
+                    <Cake className="h-3.5 w-3.5" /> Birthdays today
+                  </p>
+                  <PeopleList title="" people={people.birthdays} />
+                </div>
+              )}
+              {(attendance?.notIn.length ?? 0) === 0 &&
+                (people.away?.length ?? 0) === 0 &&
+                (people.wfh?.length ?? 0) === 0 && (
+                  <p className="text-muted-foreground text-center text-sm">Everyone is in today.</p>
+                )}
+            </div>
+          </Panel>
+        )}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -585,7 +648,7 @@ export function LeadershipDashboard() {
           title="Delivery this month"
           hint="Goals owned, deliverables and tasks on time. Fewer than 3 items due are left out."
           more={{ href: "/projects/progress?tab=performance", label: "Team Performance" }}
-          className="lg:col-span-2"
+          className={hr ? "lg:col-span-2" : "lg:col-span-3"}
         >
           <div className="divide-border/60 flex flex-col pb-2 sm:flex-row sm:divide-x">
             <ScoreColumn
@@ -601,44 +664,63 @@ export function LeadershipDashboard() {
           </div>
         </Panel>
 
-        <Panel title="People and hiring" more={{ href: "/analytics", label: "Analytics" }}>
-          <div className="grid grid-cols-2 gap-2 p-5">
-            <HrTile
-              href="/employees/employee-directory"
-              icon={UserPlus}
-              label="Joined this month"
-              value={hr.newJoinersThisMonth}
-            />
-            <HrTile
-              href="/onboarding"
-              icon={UserRoundPlus}
-              label="Onboarding"
-              value={hr.onboarding}
-              sub="in progress"
-            />
-            <HrTile
-              href="/exit-clearance"
-              icon={LogOut}
-              label="Serving notice"
-              value={hr.servingNotice}
-            />
-            <HrTile
-              href="/recruitment/applications"
-              icon={Briefcase}
-              label="Open jobs"
-              value={hr.openJobs}
-              sub={`${hr.applicantsThisMonth} applicants this month`}
-            />
-            <HrTile
-              href="/payroll/payroll-directory"
-              icon={Wallet}
-              label={hr.payroll ? `Payroll · ${hr.payroll.period}` : "Last payroll"}
-              value={hr.payroll ? formatCurrency(hr.payroll.net) : "Not run yet"}
-              sub={hr.payroll ? `${hr.payroll.count} payslips` : undefined}
-              className="col-span-2"
-            />
-          </div>
-        </Panel>
+        {hr && (
+          <Panel
+            title="People and hiring"
+            more={
+              can(PERMISSIONS.ANALYTICS_READ)
+                ? { href: "/analytics", label: "Analytics" }
+                : undefined
+            }
+          >
+            <div className="grid grid-cols-2 gap-2 p-5">
+              {hr.newJoinersThisMonth !== undefined && (
+                <HrTile
+                  href="/employees/employee-directory"
+                  icon={UserPlus}
+                  label="Joined this month"
+                  value={hr.newJoinersThisMonth}
+                />
+              )}
+              {hr.onboarding !== undefined && (
+                <HrTile
+                  href="/onboarding"
+                  icon={UserRoundPlus}
+                  label="Onboarding"
+                  value={hr.onboarding}
+                  sub="in progress"
+                />
+              )}
+              {hr.servingNotice !== undefined && (
+                <HrTile
+                  href="/exit-clearance"
+                  icon={LogOut}
+                  label="Serving notice"
+                  value={hr.servingNotice}
+                />
+              )}
+              {hr.openJobs !== undefined && (
+                <HrTile
+                  href="/recruitment/applications"
+                  icon={Briefcase}
+                  label="Open jobs"
+                  value={hr.openJobs}
+                  sub={`${hr.applicantsThisMonth ?? 0} applicants this month`}
+                />
+              )}
+              {hr.payroll !== undefined && (
+                <HrTile
+                  href="/payroll/payroll-directory"
+                  icon={Wallet}
+                  label={hr.payroll ? `Payroll · ${hr.payroll.period}` : "Last payroll"}
+                  value={hr.payroll ? formatCurrency(hr.payroll.net) : "Not run yet"}
+                  sub={hr.payroll ? `${hr.payroll.count} payslips` : undefined}
+                  className="col-span-2"
+                />
+              )}
+            </div>
+          </Panel>
+        )}
       </div>
     </div>
   )

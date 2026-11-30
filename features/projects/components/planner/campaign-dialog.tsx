@@ -118,6 +118,7 @@ export function CampaignDialog({
             onChange={(id) => setOwnerId(id ?? null)}
             initialLabel={ownerLabel}
             placeholder="Campaign Planning's owner, or the Account Manager"
+            source="people"
           />
         </div>
         <div className="space-y-1.5 sm:col-span-2">

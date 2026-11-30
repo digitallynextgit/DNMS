@@ -52,6 +52,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { isImportActive } from "../lib/gallery-import"
+import { AlbumImportBanner, DriveImportButton, type LatestImport } from "./drive-import"
 
 interface AlbumSummary {
   id: string
@@ -178,11 +180,15 @@ export function GalleryView() {
         title="Photo Gallery"
         description="Team events, celebrations and moments"
         actions={
-          // Anyone can create an album, since uploads are open to everyone.
-          <Button className="gap-1.5" onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" />
-            New album
-          </Button>
+          <>
+            {/* Reads Drive as the company's account, so gallery:write only. */}
+            {canManage && <DriveImportButton />}
+            {/* Anyone can create an album, since uploads are open to everyone. */}
+            <Button className="gap-1.5" onClick={() => setCreating(true)}>
+              <Plus className="h-4 w-4" />
+              New album
+            </Button>
+          </>
         }
       />
 
@@ -437,11 +443,19 @@ export function AlbumView({ albumRef }: { albumRef: string }) {
               description: string | null
               eventDate: string | null
               photos: PhotoRow[]
+              /** The album's most recent Google Drive import, if it came from one. */
+              latestImport: LatestImport | null
             }
           }
         }>(`/api/gallery/albums/${albumRef}`)
       ).data.data,
+    // gallery:write follows an import through its own route (AlbumImportBanner); everyone else
+    // re-reads the album while one is filling it.
+    refetchInterval: (q) =>
+      !canManage && isImportActive(q.state.data?.latestImport?.status) ? 10_000 : false,
   })
+  const refreshAlbum = React.useCallback(() => void refetch(), [refetch])
+  const importing = isImportActive(data?.latestImport?.status)
 
   const remove = useMutation({
     mutationFn: (p: PhotoRow) => apiFetch(`/api/gallery/photos/${p.id}`, { method: "DELETE" }),
@@ -513,6 +527,15 @@ export function AlbumView({ albumRef }: { albumRef: string }) {
         onChange={(e) => e.target.files?.length && upload(e.target.files)}
       />
 
+      {data?.latestImport && (
+        <AlbumImportBanner
+          key={data.latestImport.id}
+          summary={data.latestImport}
+          canManage={canManage}
+          onPhotosChanged={refreshAlbum}
+        />
+      )}
+
       {isPending && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
           {[0, 1, 2, 3, 4].map((i) => (
@@ -525,7 +548,11 @@ export function AlbumView({ albumRef }: { albumRef: string }) {
         <EmptyState
           icon={Images}
           title="Nothing here yet"
-          description="Use Add photos or videos to upload."
+          description={
+            importing
+              ? "Photos appear here as they are copied from Google Drive."
+              : "Use Add photos or videos to upload."
+          }
           variant="card"
         />
       )}

@@ -350,6 +350,23 @@ export const PROJECTS_CORE: DescriptionMap = {
       "What you may report on in the deliverables report and progress views: your role (Administrator, Account manager, Team manager, Team member) and the projects, teams and people you can pick, with their ids.",
     keywords: ["report scope", "report filters", "which projects can I report on"],
   },
+  "GET /api/goals/targets": {
+    summary:
+      "Monthly project targets for the signed-in person (the 'My targets' popup), by project in the Projects tab order: each target - this month's edition of a repeating goal, or a one-time goal due this month - with its service parts: target, achieved, expected by today (pace), progress, verdict, today's number, owner, whether they may add numbers (canEnter), and the day-by-day log. Open to all staff; what each person sees depends on their projects.",
+    query:
+      "month: YYYY-MM (default this month, India time); summary: 1 = return only { visible, badge } for the floating button (badge = parts on projects they account-manage that they may fill in and that have no number for today)",
+    keywords: [
+      "targets",
+      "monthly targets",
+      "sales target",
+      "daily numbers",
+      "my targets",
+      "not updated today",
+      "target vs achieved",
+    ],
+    notes:
+      "Tabs (scopes): mine = parts they or their service own; managed = projects they are primary or secondary Account Manager of; all = every project (project:write or project:view_all). defaultScope is the tab that opens first. Read-only: to add a day's number use POST /api/projects/[id]/goals/[goalId]/results with a part's id as [goalId], only where canEnter is true (Meta-read parts fill themselves).",
+  },
   "GET /api/projects/goals": {
     summary:
       "Goals across all projects you can see (portfolio): each project's active goals with status, progress and target dates, plus totals (done, overdue, at risk, overall progress, next target date) and all tags. Repeating goals count with this month's edition only. project:read/project:write holders see every project; others only their own.",

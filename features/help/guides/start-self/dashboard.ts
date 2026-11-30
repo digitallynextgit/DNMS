@@ -184,8 +184,8 @@ export const dashboardGuide: HelpGuide = {
       id: "admin-dashboard",
       title: { en: "For admins: the company today", hi: "एडमिन के लिए: आज की कंपनी" },
       intro: {
-        en: "Admins aren't regular employees, so their Dashboard shows the company instead of their own work.",
-        hi: "एडमिन आम कर्मचारी नहीं होते, इसलिए उनका Dashboard उनके अपने काम की जगह पूरी कंपनी दिखाता है।",
+        en: "Admins aren't regular employees, so their Dashboard shows the company instead of their own work. Project Controllers get this page too, with only its project parts - projects, overdue work, goals and delivery - and none of the people and HR numbers.",
+        hi: "एडमिन आम कर्मचारी नहीं होते, इसलिए उनका Dashboard उनके अपने काम की जगह पूरी कंपनी दिखाता है। Project Controller को भी यही पेज मिलता है, पर सिर्फ़ उसके प्रोजेक्ट वाले हिस्से - प्रोजेक्ट्स, overdue काम, goals और delivery - लोगों और HR के नंबर नहीं।",
       },
       steps: [
         {

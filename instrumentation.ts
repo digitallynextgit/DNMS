@@ -36,6 +36,7 @@ export async function register() {
         startPlannerScheduler,
         startEntrySummaryScheduler,
         startShopifyScheduler,
+        startGalleryImportScheduler,
       } = await import("@/server/scheduler")
       startTaskReminderScheduler()
       startCampaignScheduler()
@@ -50,6 +51,7 @@ export async function register() {
       startPlannerScheduler()
       startEntrySummaryScheduler()
       startShopifyScheduler()
+      startGalleryImportScheduler()
     }
   }
 }

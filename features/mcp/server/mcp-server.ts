@@ -12,7 +12,8 @@ import { VISIBLE_EMPLOYEE_FILTER } from "@/server/selects"
 import { getAwayDaysForMany, type AwayDay } from "@/features/leave/server/day-status.queries"
 import { rateLimited } from "@/lib/rate-limit"
 import { isAdmin_ } from "@/lib/permissions"
-import { PERMISSIONS, SYSTEM_ROLES } from "@/lib/constants"
+import { PERMISSIONS } from "@/lib/constants"
+import { seesLeadershipDashboard } from "@/features/dashboard/lib/leadership-access"
 import {
   callApi,
   describeEndpoint,
@@ -191,21 +192,25 @@ function registerTools(server: McpServer) {
     {
       title: "DNMS dashboard",
       description:
-        "This user's personal dashboard (their leave, attendance, tasks, notices); the HR numbers (headcount, joiners, by department) if they may see them; and for admins the company today - who is in, away or WFH, approvals waiting, projects needing a look, overdue work, delivery scores, joiners, notice periods, open jobs and payroll. Start here for 'how is the company doing today'.",
+        "This user's personal dashboard (their leave, attendance, tasks, notices); the HR numbers (headcount, joiners, by department) if they may see them; and for admins the company today - who is in, away or WFH, approvals waiting, projects needing a look, overdue work, delivery scores, joiners, notice periods, open jobs and payroll. Project Controllers get the same company view without the HR parts: projects, overdue work, goals and delivery only. Start here for 'how is the company doing today'.",
       inputSchema: z.object({}),
       annotations: readOnly,
     },
     async (_args, ctx) =>
       runTool(ctx, "dnms_dashboard", "GET /api/dashboard", async (p) => {
-        const roles = p.session.user.roles ?? []
-        const isAdmin = roles.includes(SYSTEM_ROLES.ADMIN) || roles.includes(SYSTEM_ROLES.ADMIN_)
+        // As on the website: the route leaves out each HR part the person has no scope for.
+        const leadership = seesLeadershipDashboard(p.session.user.roles ?? [])
+        // The headcount block is people data: on the leadership view it follows the same scope
+        // as the joiners there, so a Project Controller doesn't get it here either.
+        const companyStats =
+          can(p, PERMISSIONS.DASHBOARD_READ) && (!leadership || can(p, PERMISSIONS.EMPLOYEE_READ))
         const [me, company, today] = await Promise.all([
           callApi(p, { method: "GET", path: "/api/dashboard/me" }),
-          can(p, PERMISSIONS.DASHBOARD_READ)
+          companyStats
             ? callApi(p, { method: "GET", path: "/api/dashboard/stats" })
             : Promise.resolve(null),
-          // The admin home page: the leadership view of the company today.
-          isAdmin
+          // The admin and Project Controller home page: the leadership view of the company today.
+          leadership
             ? callApi(p, { method: "GET", path: "/api/dashboard/leadership" })
             : Promise.resolve(null),
         ])

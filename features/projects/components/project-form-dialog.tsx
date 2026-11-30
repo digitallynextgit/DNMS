@@ -19,7 +19,7 @@ import {
 import { FormDialog } from "@/components/shared/form-dialog"
 import { DateField } from "@/components/shared/date-field"
 import { EmployeeCombobox } from "@/features/employees/components/employee-combobox"
-import { useEmployees } from "@/features/employees/hooks/use-employees"
+import { usePeopleOptions } from "@/features/employees/hooks/use-employees"
 import { usePermissions } from "@/features/admin/hooks/use-permissions"
 // Concrete module, not the clients barrel - the barrel would make the two features load each other.
 import { ClientCombobox } from "@/features/clients/components/client-combobox"
@@ -130,12 +130,12 @@ export function ProjectFormDialog({
   }, [open])
 
   // Resolve the leads' names for the comboboxes (edit mode only has ids).
-  const { data: empsData } = useEmployees({ status: "ACTIVE", limit: 100 }, { enabled: open })
+  const { data: peopleData } = usePeopleOptions({ limit: 100 }, { enabled: open })
   const names = useMemo(() => {
     const map = new Map<string, string>(Object.entries(initial?.leadNames ?? {}))
-    for (const e of empsData?.data ?? []) map.set(e.id, `${e.firstName} ${e.lastName}`)
+    for (const e of peopleData ?? []) map.set(e.id, `${e.firstName} ${e.lastName}`)
     return map
-  }, [empsData, initial?.leadNames])
+  }, [peopleData, initial?.leadNames])
   const nameOf = (id: string) => (id ? names.get(id) : undefined)
 
   const create = useMutation({
@@ -504,6 +504,7 @@ function LeadPicker({
           initialLabel={nameOf(value)}
           excludeId={excludeId || undefined}
           placeholder="Search employees..."
+          source="people"
         />
       )}
     </div>

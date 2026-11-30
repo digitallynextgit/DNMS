@@ -22,11 +22,16 @@ export const photoGalleryGuide: HelpGuide = {
     "celebration",
     "upload",
     "download",
+    "google drive",
+    "drive",
+    "import",
     "फोटो",
     "तस्वीर",
     "वीडियो",
     "एल्बम",
     "गैलरी",
+    "ड्राइव",
+    "इम्पोर्ट",
   ],
   sections: [
     {
@@ -185,6 +190,116 @@ export const photoGalleryGuide: HelpGuide = {
         {
           en: "Albums are sorted by their event date, so pick the real date of the event - not today's date - if they are old photos.",
           hi: "एल्बम इवेंट की तारीख के हिसाब से लगते हैं, इसलिए पुरानी फोटो हों तो आज की नहीं, इवेंट की असली तारीख चुनें।",
+        },
+      ],
+    },
+    {
+      id: "import-drive",
+      title: {
+        en: "For HR: import a Google Drive folder",
+        hi: "HR के लिए: Google Drive फोल्डर इम्पोर्ट करें",
+      },
+      permission: PERMISSIONS.GALLERY_WRITE,
+      intro: {
+        en: "Are the event photos in a Google Drive folder? Import the whole folder into a new album instead of downloading and uploading them one by one.",
+        hi: "इवेंट की फोटो Google Drive के किसी फोल्डर में हैं? उन्हें एक-एक करके डाउनलोड और अपलोड करने के बजाय पूरा फोल्डर एक नए एल्बम में इम्पोर्ट करें।",
+      },
+      steps: [
+        {
+          text: {
+            en: "Put the photos in one Google Drive folder. Share the folder with the company's Google account shown in the import window (Viewer is enough), or set the folder to Anyone with the link.",
+            hi: "फोटो Google Drive के एक फोल्डर में रखें। उस फोल्डर को कंपनी के उस Google अकाउंट के साथ शेयर करें जो इम्पोर्ट विंडो में दिखता है (Viewer काफी है), या फोल्डर को Anyone with the link पर सेट कर दें।",
+          },
+        },
+        {
+          text: {
+            en: "On the Photo Gallery page, click Import from Google Drive at the top right, next to New album.",
+            hi: "Photo Gallery पेज पर, ऊपर दाईं ओर New album के पास Import from Google Drive पर क्लिक करें।",
+          },
+        },
+        {
+          text: {
+            en: "Paste the folder's link and click Check folder. DNMS shows the folder's name and how many photos it will import.",
+            hi: "फोल्डर का लिंक पेस्ट करें और Check folder पर क्लिक करें। DNMS फोल्डर का नाम और कितनी फोटो इम्पोर्ट होंगी, ये दिखाता है।",
+          },
+        },
+        {
+          text: {
+            en: "If the folder has more folders inside it, turn on Include subfolders to bring in their photos too.",
+            hi: "अगर फोल्डर के अंदर और फोल्डर हैं, तो उनकी फोटो भी लाने के लिए Include subfolders चालू करें।",
+          },
+        },
+        {
+          text: {
+            en: "Check the Album name (it starts as the folder's name), pick the Event date and add a Description if you like. Then click the Import button, for example Import 120 photos.",
+            hi: "Album name देख लें (शुरू में ये फोल्डर का नाम होता है), Event date चुनें और चाहें तो Description लिखें। फिर Import बटन पर क्लिक करें, जैसे Import 120 photos।",
+          },
+        },
+        {
+          text: {
+            en: "The new album opens straight away. A bar at the top shows how far the import has got, and photos appear as they are copied. You can close the page - the import carries on.",
+            hi: "नया एल्बम तुरंत खुल जाता है। ऊपर की पट्टी बताती है कि इम्पोर्ट कितना हो गया, और फोटो कॉपी होते ही दिखने लगती हैं। आप पेज बंद कर सकते हैं - इम्पोर्ट चलता रहता है।",
+          },
+        },
+      ],
+      tips: [
+        {
+          en: "Only JPG, PNG, WEBP and GIF photos up to 25 MB each are imported. HEIC (iPhone), RAW and video files are left out - the import window says how many.",
+          hi: "सिर्फ JPG, PNG, WEBP और GIF फोटो इम्पोर्ट होती हैं, हर फोटो ज़्यादा से ज़्यादा 25 MB की। HEIC (iPhone), RAW और वीडियो फाइलें छोड़ दी जाती हैं - इम्पोर्ट विंडो बताती है कि कितनी।",
+        },
+        {
+          en: "One import takes up to 2,000 photos, from up to 5 levels of folders inside the one you paste.",
+          hi: "एक इम्पोर्ट में ज़्यादा से ज़्यादा 2,000 फोटो आती हैं, और पेस्ट किए गए फोल्डर के अंदर 5 लेवल तक के फोल्डर से।",
+        },
+        {
+          en: "To stop an import, click Stop import on the album. Photos already copied stay in the album.",
+          hi: "इम्पोर्ट रोकने के लिए एल्बम पर Stop import पर क्लिक करें। जो फोटो कॉपी हो चुकी हैं, वो एल्बम में रहती हैं।",
+        },
+        {
+          en: "When the import is done, the album says how many photos came in. If some didn't, click the line starting with Show under it to see which files and why.",
+          hi: "इम्पोर्ट पूरा होने पर एल्बम बताता है कि कितनी फोटो आईं। अगर कुछ नहीं आईं, तो कौन सी और क्यों, ये देखने के लिए उसके नीचे Show से शुरू होने वाली लाइन पर क्लिक करें।",
+        },
+      ],
+      faq: [
+        {
+          q: {
+            en: "It says DNMS can't open the folder. What do I do?",
+            hi: "मैसेज आता है कि DNMS फोल्डर नहीं खोल सकता। क्या करूँ?",
+          },
+          a: {
+            en: "The folder is not shared with the company's Google account. Open the folder in Drive, click Share and add the account named in the import window as a Viewer, or set General access to Anyone with the link. Then click Check folder again.",
+            hi: "फोल्डर कंपनी के Google अकाउंट के साथ शेयर नहीं है। Drive में फोल्डर खोलें, Share पर क्लिक करें और इम्पोर्ट विंडो में दिखने वाले अकाउंट को Viewer बनाकर जोड़ें, या General access को Anyone with the link कर दें। फिर से Check folder पर क्लिक करें।",
+          },
+        },
+        {
+          q: {
+            en: "Can I import into an album that already exists?",
+            hi: "क्या पहले से बने एल्बम में इम्पोर्ट कर सकते हैं?",
+          },
+          a: {
+            en: "No. Each import makes a new album. You can still add more photos to it later with Add photos or videos.",
+            hi: "नहीं। हर इम्पोर्ट एक नया एल्बम बनाता है। बाद में Add photos or videos से उसमें और फोटो जोड़ सकते हैं।",
+          },
+        },
+        {
+          q: {
+            en: "Why can't I import a project's folder?",
+            hi: "किसी प्रोजेक्ट का फोल्डर इम्पोर्ट क्यों नहीं होता?",
+          },
+          a: {
+            en: "Folders in DNMS's project file storage belong to that project's team, so they can't go into the company gallery. Copy the photos to a separate Drive folder and import that one.",
+            hi: "DNMS की प्रोजेक्ट फाइल स्टोरेज के फोल्डर उस प्रोजेक्ट की टीम के होते हैं, इसलिए वो कंपनी गैलरी में नहीं जा सकते। फोटो को Drive के किसी अलग फोल्डर में कॉपी करें और वो फोल्डर इम्पोर्ट करें।",
+          },
+        },
+        {
+          q: {
+            en: "I don't see Import from Google Drive. Why?",
+            hi: "मुझे Import from Google Drive नहीं दिख रहा। क्यों?",
+          },
+          a: {
+            en: "The button shows only for companies that use DNMS with Google Drive. If yours doesn't, add the photos to an album with Add photos or videos instead.",
+            hi: "ये बटन सिर्फ़ उन कंपनियों को दिखता है जो DNMS को Google Drive के साथ इस्तेमाल करती हैं। अगर आपकी कंपनी ऐसा नहीं करती, तो फोटो Add photos or videos से एल्बम में जोड़ें।",
+          },
         },
       ],
     },

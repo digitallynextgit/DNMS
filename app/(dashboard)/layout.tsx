@@ -10,6 +10,7 @@ import { FollowUpConflictDialog } from "@/components/providers/follow-up-conflic
 import { AiAssistant } from "@/components/shared/ai-assistant"
 import { AccountDeactivated } from "@/features/auth"
 import { BirthdayCelebration } from "@/features/celebrations"
+import { TargetsLauncher } from "@/features/targets"
 import { TenantProvider } from "@/components/tenant-link"
 import { currentTenantSlugOrFounding, tenantScopedSession } from "@/server/tenant-request"
 
@@ -51,12 +52,16 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </div>
           <div className="grid h-full min-h-0 min-w-0 grid-rows-[auto_1fr_auto] overflow-hidden">
             <Topbar session={session} />
-            <main className="min-h-0 overflow-x-hidden overflow-y-auto px-4 py-4 md:px-6">
+            {/* The bottom gains room while the Targets button shows, so a page's last row (a
+                chat's Send button, a table's pager) can sit above it. */}
+            <main className="min-h-0 overflow-x-hidden overflow-y-auto px-4 pt-4 pb-[calc(1rem+var(--targets-fab-clearance,0rem))] md:px-6">
               {children}
             </main>
             <MobileTabbar />
           </div>
           <AiAssistant />
+          {/* Shows only for people with a target this month; the popup loads on first open. */}
+          <TargetsLauncher />
           <BirthdayCelebration
             viewer={{
               id: session.user.id,

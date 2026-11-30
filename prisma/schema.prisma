@@ -4842,8 +4842,9 @@ model PhotoAlbum {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  createdBy Employee? @relation("AlbumAuthor", fields: [createdById], references: [id], onDelete: SetNull)
-  photos    Photo[]
+  createdBy    Employee?       @relation("AlbumAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  photos       Photo[]
+  driveImports GalleryImport[]
 
   @@unique([tenantId, slug])
   @@index([eventDate])
@@ -4870,12 +4871,97 @@ model Photo {
   uploadedById String?  @map("uploaded_by_id")
   createdAt    DateTime @default(now()) @map("created_at")
 
+  /// The Drive file a Google Drive import copied this from. Unique per album, so a resumed or
+  /// retried import never adds the same file twice. Null for uploads.
+  sourceDriveFileId String? @map("source_drive_file_id")
+
   album      PhotoAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
   uploadedBy Employee?  @relation("PhotoUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
 
+  @@unique([albumId, sourceDriveFileId])
   @@index([albumId, createdAt])
   @@index([tenantId])
   @@map("photos")
+}
+
+/// A Google Drive folder being copied into a new album. Its items are the work queue, drained a few
+/// files per scheduler tick, so a deploy mid-import just resumes.
+model GalleryImport {
+  tenantId          String  @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id                String  @id @default(uuid()) @map("id")
+  albumId           String  @map("album_id")
+  /// The link as pasted.
+  sourceUrl         String  @map("source_url")
+  folderId          String  @map("folder_id")
+  /// Older "anyone with the link" folders can only be read with it.
+  resourceKey       String? @map("resource_key")
+  folderName        String  @map("folder_name")
+  includeSubfolders Boolean @default(false) @map("include_subfolders")
+
+  status String @default("QUEUED") @map("status") // QUEUED | RUNNING | DONE | FAILED | CANCELLED
+
+  /// One item per queued photo; imported + skipped + failed reaches it when the import is over.
+  total       Int     @default(0) @map("total")
+  imported    Int     @default(0) @map("imported")
+  /// Queued but not copied: not a readable image after all, or the import was stopped.
+  skipped     Int     @default(0) @map("skipped")
+  failed      Int     @default(0) @map("failed")
+  /// Left out when the folder was read: not JPG/PNG/WEBP/GIF (HEIC, RAW, videos...) or over 25 MB.
+  unsupported Int     @default(0) @map("unsupported")
+  /// The folder held more than one import takes (2,000 photos, 5 levels of subfolders).
+  truncated   Boolean @default(false) @map("truncated")
+  /// Why the whole import stopped, e.g. the Drive connection was removed.
+  error       String? @map("error")
+
+  /// No relation, like QuizScorecard.createdById. Null for the hidden admin account (actorStampId).
+  createdById String?   @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  startedAt   DateTime? @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+
+  album PhotoAlbum          @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  items GalleryImportItem[]
+
+  @@index([albumId, createdAt])
+  @@index([status])
+  @@index([tenantId])
+  @@map("gallery_imports")
+}
+
+/// One Drive photo of an import: the log AND the work queue. Claimed PENDING -> SENDING
+/// conditionally, so overlapping ticks (blue/green) never copy a file twice.
+model GalleryImportItem {
+  tenantId    String  @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id          String  @id @default(uuid()) @map("id")
+  importId    String  @map("import_id")
+  driveFileId String  @map("drive_file_id")
+  /// Some link-shared files can only be downloaded with it.
+  resourceKey String? @map("resource_key")
+  name        String  @map("name")
+  mimeType    String  @map("mime_type")
+  /// Bytes as Drive reported them; null when it gave none.
+  size        Int?    @map("size")
+  /// Order in the folder (subfolder path, then name), so the album keeps the folder's order.
+  position    Int     @default(0) @map("position")
+
+  status    String    @default("PENDING") @map("status") // PENDING | SENDING | DONE | SKIPPED | FAILED
+  error     String?   @map("error")
+  /// The photo it became. No relation: deleting the photo later must not touch the import log.
+  photoId   String?   @map("photo_id")
+  /// When the row was claimed (PENDING -> SENDING); the stuck-item requeue measures from it.
+  claimedAt DateTime? @map("claimed_at")
+  /// Claims so far; one retry after a failure.
+  attempts  Int       @default(0) @map("attempts")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  galleryImport GalleryImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, driveFileId])
+  @@index([importId, status, position])
+  @@index([status, claimedAt])
+  @@index([tenantId])
+  @@map("gallery_import_items")
 }
 
 /// A private 1:1 chat between two employees, never readable from a project surface.

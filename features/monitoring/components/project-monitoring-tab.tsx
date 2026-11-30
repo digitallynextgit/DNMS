@@ -45,6 +45,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { usePeopleOptions } from "@/features/employees/hooks/use-employees"
+import { PEOPLE_OPTIONS_MAX } from "@/features/employees/schemas/people-options.schema"
 import {
   ASSET_KINDS,
   ASSET_KIND_LABELS,
@@ -594,13 +596,11 @@ function RenewalsSection({
   )
 }
 
+/** Everyone active, A to Z: the owner is a plain select, not a search. The colleague list, not the
+ *  HR directory, so whoever manages the project can pick without employee:read. */
 function usePeople(enabled: boolean) {
-  const { data } = useQuery({
-    queryKey: ["monitoring-people"],
-    queryFn: () => apiFetch<{ data: Person[] }>("/api/employees?status=ACTIVE&limit=200"),
-    enabled,
-  })
-  return data?.data ?? []
+  const { data } = usePeopleOptions({ limit: PEOPLE_OPTIONS_MAX }, { enabled })
+  return data ?? []
 }
 
 /** Sentinel for "nobody" - Radix Select cannot hold an empty-string value. */

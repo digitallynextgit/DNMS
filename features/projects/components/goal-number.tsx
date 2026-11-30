@@ -7,8 +7,20 @@ import { ProgressBar, type GoalNode } from "./goal-status"
 export const fmtNumber = (n: number | null | undefined) =>
   n === null || n === undefined ? "-" : Math.round(n).toLocaleString("en-IN")
 
+/** The fields it reads, so callers without the whole goal tree (the Targets popup) can use it. */
+export type GoalNumberData = Pick<
+  GoalNode,
+  | "targetValue"
+  | "actualValue"
+  | "paceValue"
+  | "status"
+  | "progress"
+  | "metricLabel"
+  | "actualSource"
+>
+
 /** "2,140 / 3,000 Orders" with its bar, a tick where it should be by today, and how far off pace. */
-export function GoalNumber({ goal, compact }: { goal: GoalNode; compact?: boolean }) {
+export function GoalNumber({ goal, compact }: { goal: GoalNumberData; compact?: boolean }) {
   if (goal.targetValue === null) return null
   const actual = goal.actualValue ?? 0
   const target = goal.targetValue

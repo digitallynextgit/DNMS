@@ -6,7 +6,11 @@ import { Spinner } from "@/components/shared/spinner"
 
 import { cn } from "@/lib/utils"
 import { AvatarDisplay } from "@/components/shared/avatar-display"
-import { useEmployees } from "@/features/employees/hooks/use-employees"
+import {
+  useEmployees,
+  usePeopleOptions,
+  type PersonOption,
+} from "@/features/employees/hooks/use-employees"
 import { useDebounce } from "@/hooks/use-debounce"
 
 interface EmployeeComboboxProps {
@@ -19,6 +23,11 @@ interface EmployeeComboboxProps {
   placeholder?: string
   /** @deprecated Ignored (no portal any more); kept so existing call sites compile. */
   modal?: boolean
+  /**
+   * "directory" (default): the HR employee directory, which needs employee:read. "people": the
+   * colleague list project and client managers may read too (GET /api/people/options).
+   */
+  source?: "directory" | "people"
 }
 
 /** Searchable employee picker rendered in normal flow (no Popover/portal): inside a Dialog, a
@@ -29,6 +38,7 @@ export function EmployeeCombobox({
   excludeId,
   initialLabel,
   placeholder = "Search and select an employee",
+  source = "directory",
 }: EmployeeComboboxProps) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
@@ -57,12 +67,19 @@ export function EmployeeCombobox({
   }, [open])
 
   const debouncedSearch = useDebounce(search, 300)
-  const { data, isLoading } = useEmployees(
+  // Both hooks always run (hook order); only the chosen source ever fetches.
+  const directory = useEmployees(
     { search: debouncedSearch || undefined, status: "ACTIVE", page: 1, limit: 20 },
-    { enabled: open },
+    { enabled: open && source === "directory" },
   )
+  const people = usePeopleOptions(
+    { search: debouncedSearch || undefined, limit: 20 },
+    { enabled: open && source === "people" },
+  )
+  const isLoading = source === "people" ? people.isLoading : directory.isLoading
 
-  const employees = (data?.data ?? []).filter((e) => e.id !== excludeId)
+  const listed: PersonOption[] = (source === "people" ? people.data : directory.data?.data) ?? []
+  const employees = listed.filter((e) => e.id !== excludeId)
 
   function handleSelect(emp: { id: string; firstName: string; lastName: string }) {
     onChange(emp.id)

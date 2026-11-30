@@ -49,7 +49,15 @@ export const PEOPLE_COMPANY: DescriptionMap = {
     summary:
       "Delete a company photo-gallery album together with every photo and video in it. Needs gallery:write. albumId = album id or slug from GET /api/gallery/albums.",
     keywords: ["delete album", "remove event photos", "gallery"],
-    notes: "Irreversible - all files in the album are deleted from storage.",
+    notes:
+      "Irreversible - all files in the album (and their thumbnails) are deleted from storage. A Google Drive import still filling the album stops with it.",
+  },
+  "DELETE /api/gallery/drive-import/[importId]": {
+    summary:
+      "Stop a running Google Drive import into a gallery album. Photos already copied stay in the album; photos not started yet are skipped (one mid-copy may still land). Needs gallery:write. importId from POST /api/gallery/drive-import or latestImport.id in GET /api/gallery/albums/[albumId].",
+    keywords: ["stop drive import", "cancel photo import", "stop google drive import"],
+    notes:
+      "Cannot be resumed - a new import makes a new album. 409 if the import has already finished. Recorded in the audit log. Returns the import's status.",
   },
   "DELETE /api/gallery/photos/[photoId]": {
     summary:
@@ -128,7 +136,7 @@ export const PEOPLE_COMPANY: DescriptionMap = {
   },
   "GET /api/dashboard/leadership": {
     summary:
-      "The admin home page in one call: today's people (working, away, working from home, not checked in, birthdays, holiday), attendance in vs expected, approvals waiting (leave, WFH, resignations), active projects with overdue tasks and late deliverables, the projects needing a look worst first, goals needing attention, this month's delivery scores (average, best and could-use-support), and joiners, onboarding, serving notice, open jobs and last payroll. Admin and admin_ only.",
+      "The leadership home page in one call: today's people (working, away, working from home, not checked in, birthdays, holiday), attendance in vs expected, approvals waiting (leave, WFH, resignations), active projects with overdue tasks and late deliverables, the projects needing a look worst first, goals needing attention, this month's delivery scores (average, best and could-use-support), and joiners, onboarding, serving notice, open jobs and last payroll. Admin, admin_ and Project Controller only.",
     keywords: [
       "admin dashboard",
       "leadership dashboard",
@@ -138,7 +146,7 @@ export const PEOPLE_COMPANY: DescriptionMap = {
       "company overview",
     ],
     notes:
-      "403 for everyone else, HR included - they use GET /api/dashboard/me (and GET /api/analytics for company numbers). Payroll is the previous month's net total. Delivery scores rank only people with 3+ scored items.",
+      "Each HR part comes only with its own permission and is missing from the response otherwise: away today, the headcount and leave waiting (leave:approve), WFH today and waiting (wfh:approve), attendance (attendance:write), birthdays and joiners (employee:read), resignations waiting and serving notice (resignation:read), onboarding (onboarding:read), open jobs and applicants (recruitment:read), payroll (payroll:write). So a Project Controller gets the project parts only; today's holiday is there for everyone. 403 for everyone else, HR included - they use GET /api/dashboard/me (and GET /api/analytics for company numbers). Payroll is the previous month's net total. Delivery scores rank only people with 3+ scored items.",
   },
   "GET /api/dashboard/stats": {
     summary:
@@ -255,7 +263,26 @@ export const PEOPLE_COMPANY: DescriptionMap = {
       "One gallery album with all its photos and videos (id, caption, file name, type, size, uploader). Open to every employee. albumId = album id or slug from GET /api/gallery/albums.",
     keywords: ["album photos", "event pictures", "view album"],
     notes:
-      "To open or download a photo, use GET /api/gallery/photos/[photoId]/file with dnms_download.",
+      "To open or download a photo, use GET /api/gallery/photos/[photoId]/file with dnms_download. latestImport: the album's Google Drive import (id, status, folder name, total, imported, skipped, failed counts) while it runs and for 7 days after it ends, else null; the failed file names are in GET /api/gallery/drive-import/[importId] (gallery:write).",
+  },
+  "GET /api/gallery/drive-import": {
+    summary:
+      "Whether the photo gallery's 'Import from Google Drive' is offered for this company, and which Google account a Drive folder must be shared with before it can be imported. Needs gallery:write. Returns { available, connected, connectedEmail, message }.",
+    keywords: [
+      "google drive import",
+      "drive account",
+      "share folder with",
+      "import photos from drive",
+    ],
+    notes:
+      "available=false: this company has no Drive import. connected=false (message says why): Google Drive is not connected or must be reconnected by an admin in Admin > Integrations.",
+  },
+  "GET /api/gallery/drive-import/[importId]": {
+    summary:
+      "Progress of one Google Drive import into a gallery album: status (QUEUED, RUNNING, DONE, FAILED, CANCELLED), folder name, photos queued (total), imported, skipped, failed and remaining, files left out at the start (unsupported), whether the folder was cut short (truncated), any error, timestamps, and up to 200 files that didn't come in with the reason, failed first. Needs gallery:write.",
+    keywords: ["drive import progress", "import status", "photos not imported", "failed photos"],
+    notes:
+      "importId from POST /api/gallery/drive-import or latestImport.id in GET /api/gallery/albums/[albumId]. The album page checks it every few seconds while the import runs.",
   },
   "GET /api/gallery/photos/[photoId]/file": {
     summary:
@@ -287,6 +314,14 @@ export const PEOPLE_COMPANY: DescriptionMap = {
     summary:
       "List the stored HR email templates (slug, name, subject, HTML/text body, merge fields, active flag, trigger event). Needs email_template:read.",
     keywords: ["email templates", "mail templates", "notification templates"],
+  },
+  "GET /api/people/options": {
+    summary:
+      "Active colleagues for people pickers (project, client, campaign, lead and monitoring owners), A to Z: id, first and last name, employee code, designation title and photo only - no contact, pay or HR details. Needs any one of employee:read, project:write, project:view_all or client:write, so it works without the HR directory (GET /api/employees).",
+    query:
+      "search: name or employee code - every word must match a first name, last name or code (e.g. 'sachin ku'); limit: 1-500 (default 20)",
+    keywords: ["people picker", "pick colleague", "staff list", "assign owner", "colleague id"],
+    notes: "Deactivated people are never listed. 403 for anyone holding none of the four.",
   },
   "GET /api/permissions": {
     summary:
@@ -502,6 +537,28 @@ export const PEOPLE_COMPANY: DescriptionMap = {
       "Upload photos (up to 15 MB each) or videos (MP4/WEBM/MOV, up to 200 MB) into a gallery album. Any employee. Multipart form field 'files' (multiple).",
     keywords: ["upload photos", "add pictures to album", "upload event video"],
     notes: "File upload - not possible through the AI connector.",
+  },
+  "POST /api/gallery/drive-import": {
+    summary:
+      "Import photos from a Google Drive folder into a NEW photo-gallery album. Creates the album at once (named after the folder unless a title is given) and copies the folder's JPG, PNG, WEBP and GIF photos (up to 25 MB each, at most 2000) into DNMS storage in the background. Needs gallery:write. Check the folder first with POST /api/gallery/drive-import/preview.",
+    body: "{ url: Google Drive folder link (required); title?: album title, max 150 (blank = the folder's name); description?: max 1000; eventDate?: YYYY-MM-DD; includeSubfolders?: boolean (default false; also takes photos in subfolders, up to 5 levels deep) }",
+    keywords: [
+      "import from google drive",
+      "drive folder to album",
+      "copy photos from drive",
+      "bulk photo import",
+      "gallery import",
+    ],
+    notes:
+      "Returns { albumId, slug, importId, total }. Every employee sees the new album straight away while it fills over the next minutes; follow it with GET /api/gallery/drive-import/[importId]. Always makes a new album (no import into an existing one). Videos, HEIC and RAW files are left out. 422 = not a folder link, or no importable photos; 404 = DNMS can't open the folder - share it with the account from GET /api/gallery/drive-import. Recorded in the audit log.",
+  },
+  "POST /api/gallery/drive-import/preview": {
+    summary:
+      "'Check folder' for a Google Drive import into the photo gallery: reads the pasted folder link and returns the folder's name, how many photos an import would copy (JPG, PNG, WEBP, GIF up to 25 MB), how many files it would leave out (HEIC, RAW, videos and other files, or photos over 25 MB) and how many subfolders it has. Needs gallery:write. Read-only - creates nothing.",
+    body: "{ url: Google Drive folder link (required); includeSubfolders?: boolean (default false; count photos in subfolders too, up to 5 levels deep) }",
+    keywords: ["check drive folder", "preview drive import", "how many photos in folder"],
+    notes:
+      "Returns { folderId, folderName, imageCount, skippedCount, tooLargeCount, subfolderCount, includeSubfolders, truncated (the folder holds more than one import takes, e.g. over 2000 photos or folders deeper than 5 levels), connectedEmail }. 422 = not a Drive folder link; 404 = DNMS can't open it - share it with connectedEmail (Viewer) or set it to 'Anyone with the link'; 403 = a folder in DNMS's own project file storage, or Drive import not offered for this company; 400 = Google Drive not connected. A large folder tree can take a while.",
   },
   "POST /api/job-roles": {
     summary:

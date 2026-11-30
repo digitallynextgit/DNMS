@@ -22,6 +22,13 @@ export async function buildAiContext(session: Session): Promise<string> {
   const canSeeAllProjects = hasPermission(session, PERMISSIONS.PROJECT_WRITE)
   const canReviewPerf = hasPermission(session, PERMISSIONS.PERFORMANCE_REVIEW)
   const isAdmin = roles.includes(SYSTEM_ROLES.ADMIN) || roles.includes(SYSTEM_ROLES.ADMIN_)
+  // Spelled out, so the assistant neither offers HR data nor holds back on any project.
+  const access = isAdmin
+    ? "admin"
+    : roles.includes(SYSTEM_ROLES.PROJECT_CONTROLLER)
+      ? "project controller - every project and client, like an admin; their own leave, " +
+        "attendance and payslips, but no HR data on anyone else"
+      : roles.join(", ") || "employee"
 
   const out: string[] = []
   const now = new Date()
@@ -48,7 +55,7 @@ export async function buildAiContext(session: Session): Promise<string> {
       `${me?.jobRole?.name ?? me?.designation?.title ?? "-"}, ${me?.department?.name ?? "-"}` +
       `${me?.manager ? `, reports to ${me.manager.firstName} ${me.manager.lastName}` : ""}`,
   )
-  out.push(`ACCESS: ${isAdmin ? "admin" : roles.join(", ") || "employee"}`)
+  out.push(`ACCESS: ${access}`)
   out.push("")
 
   if (canReadEmployees) {

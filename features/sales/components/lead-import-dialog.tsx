@@ -256,6 +256,7 @@ export function LeadImportDialog({
                 value={assigneeId ?? undefined}
                 onChange={(id) => setAssigneeId(id ?? null)}
                 placeholder="Nobody yet"
+                source="people"
               />
             </div>
             {map.business === NONE ? (

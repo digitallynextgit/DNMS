@@ -2,10 +2,10 @@ import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
 
 import { auth } from "@/server/auth"
 import { getQueryClient } from "@/lib/query-server"
-import { SYSTEM_ROLES } from "@/lib/constants"
 import { serialize } from "@/server/action-result"
 import { getMyDashboard } from "@/features/dashboard/server/dashboard.queries"
 import { getLeadershipDashboard } from "@/features/dashboard/server/leadership.queries"
+import { seesLeadershipDashboard } from "@/features/dashboard/lib/leadership-access"
 
 import { DashboardClient } from "./dashboard-client"
 
@@ -15,11 +15,10 @@ export default async function DashboardPage() {
   const session = await auth()
 
   if (session) {
-    // Mirrors DashboardClient: admins get the company view, everyone else their own.
-    const roles = session.user.roles ?? []
-    const isAdmin = roles.includes(SYSTEM_ROLES.ADMIN) || roles.includes(SYSTEM_ROLES.ADMIN_)
+    // Mirrors DashboardClient: admins and Project Controllers get the company view, everyone else
+    // their own.
     try {
-      if (isAdmin) {
+      if (seesLeadershipDashboard(session.user.roles ?? [])) {
         await queryClient.prefetchQuery({
           queryKey: ["dashboard-leadership"],
           queryFn: async () => serialize(await getLeadershipDashboard(session)),

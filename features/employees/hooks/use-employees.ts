@@ -7,6 +7,9 @@ import { useDebounce } from "@/hooks/use-debounce"
 import { apiFetch } from "@/lib/api-fetch"
 import { mutationWithToast } from "@/lib/query/mutation-with-toast"
 import { flattenDepartmentTree } from "../lib/department-tree"
+import type { PersonOption } from "../server/people-options.queries"
+
+export type { PersonOption }
 
 export interface EmployeeCodeItem {
   id: string
@@ -152,6 +155,21 @@ async function fetchEmployees(
   ).data as PaginatedResponse<EmployeeListItem>
 }
 
+export interface PeopleOptionsFilters {
+  search?: string
+  limit?: number
+}
+
+async function fetchPeopleOptions(filters: PeopleOptionsFilters): Promise<PersonOption[]> {
+  const qs = new URLSearchParams()
+  if (filters.search) qs.set("search", filters.search)
+  if (filters.limit !== undefined) qs.set("limit", String(filters.limit))
+  const query = qs.toString()
+  return (
+    await apiFetch<{ data: PersonOption[] }>(`/api/people/options${query ? `?${query}` : ""}`)
+  ).data
+}
+
 async function fetchEmployee(id: string): Promise<{ data: EmployeeDetail }> {
   return (await apiFetch<{ data: { data: EmployeeDetail } }>(`/api/employees/${id}`)).data as {
     data: EmployeeDetail
@@ -226,6 +244,18 @@ export function useEmployees(filters: EmployeeFilters = {}, opts?: { enabled?: b
     staleTime: 30_000,
     enabled: opts?.enabled ?? true,
     // Keep the previous page on screen while the next one loads.
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Active colleagues for the project, client, campaign and lead pickers. Unlike useEmployees it
+ *  needs no employee:read - project:write, project:view_all or client:write will do. */
+export function usePeopleOptions(filters: PeopleOptionsFilters = {}, opts?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: ["people-options", filters],
+    queryFn: () => fetchPeopleOptions(filters),
+    staleTime: 30_000,
+    enabled: opts?.enabled ?? true,
     placeholderData: keepPreviousData,
   })
 }

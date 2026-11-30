@@ -39,6 +39,8 @@ export function useGoalResultMutations(projectId: string) {
     qc.invalidateQueries({ queryKey: ["project-goals", projectId] })
     qc.invalidateQueries({ queryKey: ["goals-portfolio"] })
     qc.invalidateQueries({ queryKey: ["goal-series", projectId] })
+    // The floating Targets button and its popup (features/targets) count the same numbers.
+    qc.invalidateQueries({ queryKey: ["targets"] })
   }
   const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : "Couldn't save that")
 

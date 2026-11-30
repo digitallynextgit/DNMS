@@ -63,6 +63,8 @@ export const SYSTEM_ROLES = {
   HR_MANAGER: "hr_manager",
   HR_EMPLOYEE: "hr_employee",
   EMPLOYEE: "employee",
+  /** Every project and client permission, like admin, plus employee self-service. No HR. */
+  PROJECT_CONTROLLER: "project_controller",
 } as const
 
 export const HIDDEN_ROLES = ["admin_"] as const
@@ -87,6 +89,7 @@ export const ROLE_LABELS: Record<string, string> = {
   hr_manager: "HR Manager",
   hr_employee: "HR Employee",
   employee: "Employee",
+  project_controller: "Project Controller",
 }
 
 export const MODULES = [

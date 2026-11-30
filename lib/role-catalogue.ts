@@ -10,6 +10,38 @@ export interface RoleDefinition {
   permissions: "ALL" | readonly string[]
 }
 
+/** Self-service: their own leave, attendance, WFH, payslips, documents and projects. */
+const EMPLOYEE_PERMISSIONS = [
+  "dashboard:read",
+  "attendance:read",
+  "leave:read",
+  "leave:write",
+  "wfh:read",
+  "wfh:write",
+  "payroll:read",
+  "document:read",
+  "performance:read",
+  "performance:write",
+  "project:read",
+] as const
+
+/**
+ * Every project and client scope, as admin holds them, plus the employee's self-service: a person
+ * holds one role, so without it their own leave, payslips and documents would stop working.
+ * prisma/migrations/20261130100000_project_controller_role grants the same list.
+ */
+export const PROJECT_CONTROLLER_PERMISSIONS: readonly string[] = [
+  ...new Set([
+    ...EMPLOYEE_PERMISSIONS,
+    "project:read",
+    "project:view_all",
+    "project:write",
+    "project:delete",
+    "client:read",
+    "client:write",
+  ]),
+]
+
 export const ROLE_CATALOGUE: readonly RoleDefinition[] = [
   {
     name: "admin_",
@@ -109,19 +141,14 @@ export const ROLE_CATALOGUE: readonly RoleDefinition[] = [
     displayName: "Employee",
     description: "Self-service access for own profile, leave, attendance, payslips",
     isSystem: true,
-    permissions: [
-      "dashboard:read",
-      "attendance:read",
-      "leave:read",
-      "leave:write",
-      "wfh:read",
-      "wfh:write",
-      "payroll:read",
-      "document:read",
-      "performance:read",
-      "performance:write",
-      "project:read",
-    ],
+    permissions: EMPLOYEE_PERMISSIONS,
+  },
+  {
+    name: "project_controller",
+    displayName: "Project Controller",
+    description: "Everything in Projects and Clients, like an admin, without HRMS.",
+    isSystem: true,
+    permissions: PROJECT_CONTROLLER_PERMISSIONS,
   },
 ] as const
 

@@ -181,6 +181,7 @@ function ClientForm({ open, onClose, mode, clientId, initial, ownerLabel, onSucc
             initialLabel={ownerLabel}
             placeholder="Search employees..."
             modal
+            source="people"
           />
         </div>
 

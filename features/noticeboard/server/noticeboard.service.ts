@@ -15,7 +15,9 @@ import {
   type AlbumInput,
 } from "../schemas/noticeboard.schema"
 import { generateAlbumSlug, resolveAlbumId } from "./album-slug"
+import { isImportActive } from "../lib/gallery-import"
 import { VISIBLE_EMPLOYEE_FILTER } from "@/server/selects"
+import { requireTenantId } from "@/server/tenant-context"
 import type { Session } from "next-auth"
 
 const AUTHOR = { select: { id: true, firstName: true, lastName: true, profilePhoto: true } }
@@ -275,6 +277,26 @@ export async function listAlbums(search?: string): Promise<ActionResult<unknown>
   })
 }
 
+/** How long a finished Drive import's summary stays on its album. */
+const IMPORT_SUMMARY_MS = 7 * 24 * 60 * 60_000
+
+/** An album's most recent Google Drive import, counters only: the album page shows its progress
+ *  to everyone, while failed file names stay behind gallery:write (the import's own route). */
+const LATEST_IMPORT_SELECT = {
+  id: true,
+  status: true,
+  folderName: true,
+  total: true,
+  imported: true,
+  skipped: true,
+  failed: true,
+  unsupported: true,
+  truncated: true,
+  error: true,
+  createdAt: true,
+  finishedAt: true,
+} as const
+
 export async function getAlbum(ref: string): Promise<ActionResult<unknown>> {
   return runAction(async () => {
     const id = await resolveAlbumId(ref)
@@ -301,11 +323,35 @@ export async function getAlbum(ref: string): Promise<ActionResult<unknown>> {
           },
           orderBy: { createdAt: "asc" },
         },
+        driveImports: { select: LATEST_IMPORT_SELECT, orderBy: { createdAt: "desc" }, take: 1 },
       },
     })
     if (!album) return fail("Album not found", undefined, 404)
-    return ok(serialize({ data: album }))
+    const { driveImports, ...rest } = album
+    // While it runs, and for a week after it ends: the album page shows its summary that long.
+    const latest = driveImports[0]
+    const latestImport =
+      latest &&
+      (isImportActive(latest.status) ||
+        !latest.finishedAt ||
+        Date.now() - latest.finishedAt.getTime() < IMPORT_SUMMARY_MS)
+        ? latest
+        : null
+    return ok(serialize({ data: { ...rest, latestImport } }))
   })
+}
+
+/** The row createAlbum writes; the Google Drive import makes its album the same way. */
+export async function newAlbumRow(input: AlbumInput, createdById: string) {
+  const id = crypto.randomUUID()
+  return {
+    id,
+    slug: await generateAlbumSlug(input.title, id),
+    title: input.title,
+    description: input.description || null,
+    eventDate: input.eventDate ? new Date(input.eventDate) : null,
+    createdById,
+  }
 }
 
 export async function createAlbum(
@@ -314,16 +360,8 @@ export async function createAlbum(
 ): Promise<ActionResult<unknown>> {
   return runAction(async () => {
     const input = albumSchema.parse(body)
-    const id = crypto.randomUUID()
     const album = await db.photoAlbum.create({
-      data: {
-        id,
-        slug: await generateAlbumSlug(input.title, id),
-        title: input.title,
-        description: input.description || null,
-        eventDate: input.eventDate ? new Date(input.eventDate) : null,
-        createdById: session.user.id,
-      },
+      data: await newAlbumRow(input, session.user.id),
       select: { id: true, slug: true, title: true },
     })
     await createAuditLog(session, {
@@ -341,28 +379,46 @@ export async function deleteAlbum(ref: string, session: Session): Promise<Action
   return runAction(async () => {
     const id = await resolveAlbumId(ref)
     if (!id) return fail("Album not found", undefined, 404)
-    const album = await db.photoAlbum.findUnique({
-      where: { id },
-      select: { title: true, photos: { select: { objectKey: true } } },
-    })
+    const album = await db.photoAlbum.findUnique({ where: { id }, select: { title: true } })
     if (!album) return fail("Album not found", undefined, 404)
 
-    // Delete the files first (rows cascade with the album); a failure leaves orphaned objects,
-    // not rows pointing at missing files.
-    const { deleteFile } = await import("@/lib/storage")
-    for (const p of album.photos) {
-      await deleteFile(p.objectKey).catch((e) =>
-        console.error("[gallery] could not delete", p.objectKey, e),
-      )
-    }
-    await db.photoAlbum.delete({ where: { id } })
+    // A Drive import still filling the album must claim nothing more (its rows go with the album).
+    await db.galleryImportItem.updateMany({
+      where: { galleryImport: { albumId: id }, status: "PENDING" },
+      data: { status: "SKIPPED" },
+    })
+
+    // Rows first (photos and imports cascade with the album), files after: a failure leaves
+    // orphaned objects, never rows pointing at missing files. The album row is locked meanwhile,
+    // so a photo an import is adding right now either lands before the list is read or fails on
+    // the deleted album and removes its own files.
+    const tenantId = requireTenantId()
+    const photos = await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM photo_albums
+          WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`
+        const rows = await tx.photo.findMany({
+          where: { albumId: id },
+          select: { objectKey: true, thumbKey: true },
+        })
+        await tx.photoAlbum.delete({ where: { id } })
+        return rows
+      },
+      { timeout: 30_000 },
+    )
+    // Masters and thumbnails both go. A big import's thousands of deletes take minutes, so they
+    // run after the answer; each failure is logged.
+    const { deleteGalleryObjects } = await import("./gallery-photo.service")
+    void deleteGalleryObjects(photos.flatMap((p) => [p.objectKey, p.thumbKey])).catch((e) =>
+      console.error("[gallery] album file cleanup failed:", e),
+    )
 
     await createAuditLog(session, {
       action: "album:delete",
       module: "company",
       entityType: "PhotoAlbum",
       entityId: id,
-      changes: { title: album.title, photos: album.photos.length },
+      changes: { title: album.title, photos: photos.length },
     })
     return ok(serialize({ data: { id } }))
   })
@@ -372,7 +428,13 @@ export async function deletePhoto(id: string, session: Session): Promise<ActionR
   return runAction(async () => {
     const photo = await db.photo.findUnique({
       where: { id },
-      select: { objectKey: true, fileName: true, albumId: true, uploadedById: true },
+      select: {
+        objectKey: true,
+        thumbKey: true,
+        fileName: true,
+        albumId: true,
+        uploadedById: true,
+      },
     })
     if (!photo) return fail("Photo not found", undefined, 404)
 
@@ -383,10 +445,9 @@ export async function deletePhoto(id: string, session: Session): Promise<ActionR
     )
       return fail("You can only delete files you uploaded", undefined, 403)
 
-    const { deleteFile } = await import("@/lib/storage")
-    await deleteFile(photo.objectKey).catch((e) =>
-      console.error("[gallery] could not delete", photo.objectKey, e),
-    )
+    // The thumbnail too, or it is left behind in the bucket.
+    const { deleteGalleryObjects } = await import("./gallery-photo.service")
+    await deleteGalleryObjects([photo.objectKey, photo.thumbKey])
     await db.photo.delete({ where: { id } })
 
     await createAuditLog(session, {

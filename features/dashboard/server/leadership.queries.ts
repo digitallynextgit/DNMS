@@ -3,6 +3,7 @@ import "server-only"
 import type { Session } from "next-auth"
 import { db } from "@/server/db"
 import { VISIBLE_EMPLOYEE_FILTER } from "@/server/selects"
+import { hasPermission } from "@/lib/permissions"
 import { employeeSlug } from "@/lib/utils"
 import { getAttendanceDirectory } from "@/features/attendance/server/attendance-directory.queries"
 import { getAwayDaysForMany } from "@/features/leave/server/day-status.queries"
@@ -11,10 +12,13 @@ import { getDeliveryScores } from "@/features/projects/server/delivery-score.que
 import { TASK_NOT_OVERDUE_STATUSES } from "@/features/projects/lib/task-overdue"
 import { OPEN_STATUSES } from "@/features/projects/lib/deliverable-lifecycle"
 import type { DeliveryScore } from "@/features/projects/lib/delivery-score"
+import { leadershipSections } from "../lib/leadership-access"
 
-// The admin's home page: the company today (who is in, away, working from home), what is waiting
-// on a decision, which projects need a look, how delivery is going, and the people and money
-// numbers worth a glance. Admins aren't regular employees, so none of it is their own work.
+// The leadership home page (admins and Project Controllers): the company today (who is in, away,
+// working from home), what is waiting on a decision, which projects need a look, how delivery is
+// going, and the people and money numbers worth a glance. None of it is the viewer's own work.
+// Each HR part is read and sent only with the scope that guards its module
+// (LEADERSHIP_SECTION_SCOPES): admin holds them all, a Project Controller none.
 
 export interface LeadPerson {
   id: string
@@ -51,20 +55,27 @@ export interface LeadershipDashboard {
   /** yyyy-MM-dd, India time. */
   today: string
   people: {
-    working: number
+    /** The active headcount, "of N" under Away today. With leave:approve. */
+    working?: number
+    /** Today's company holiday, for everyone. */
     holiday: string | null
-    away: LeadPerson[]
-    wfh: LeadPerson[]
-    birthdays: LeadPerson[]
+    /** With leave:approve. */
+    away?: LeadPerson[]
+    /** With wfh:approve. */
+    wfh?: LeadPerson[]
+    /** With employee:read. */
+    birthdays?: LeadPerson[]
   }
-  attendance: {
+  /** With attendance:write. */
+  attendance?: {
     /** Working people not away today - who should be in. */
     expected: number
     in: number
     halfDay: number
     notIn: LeadPerson[]
   }
-  approvals: { leave: number; wfh: number; resignations: number }
+  /** Each count with its own scope (leave:approve, wfh:approve, resignation:read); absent with none. */
+  approvals?: { leave?: number; wfh?: number; resignations?: number }
   projects: {
     active: number
     overdueTasks: number
@@ -79,13 +90,15 @@ export interface LeadershipDashboard {
     top: ScoredLead[]
     needsSupport: ScoredLead[]
   }
-  hr: {
-    newJoinersThisMonth: number
-    servingNotice: number
-    onboarding: number
-    openJobs: number
-    applicantsThisMonth: number
-    payroll: { net: number; count: number; period: string } | null
+  /** Each figure with its own scope (LEADERSHIP_SECTION_SCOPES); absent with none of them. */
+  hr?: {
+    newJoinersThisMonth?: number
+    servingNotice?: number
+    onboarding?: number
+    openJobs?: number
+    applicantsThisMonth?: number
+    /** Absent = not shown; null = no payroll was run last month. */
+    payroll?: { net: number; count: number; period: string } | null
   }
 }
 
@@ -106,24 +119,31 @@ const name = (e: { firstName: string; lastName: string | null }) =>
 const MIN_ITEMS_TO_RANK = 3
 
 export async function getLeadershipDashboard(session: Session): Promise<LeadershipDashboard> {
+  const see = leadershipSections((scope) => hasPermission(session, scope))
   const today = indiaToday()
   const todayDate = new Date(`${today}T00:00:00.000Z`)
   const monthStart = new Date(`${today.slice(0, 7)}-01T00:00:00.000Z`)
   const prevMonth = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() - 1, 1))
 
-  const people = await db.employee.findMany({
-    where: { isActive: true, status: "ACTIVE", ...VISIBLE_EMPLOYEE_FILTER },
-    select: {
-      id: true,
-      employeeNo: true,
-      firstName: true,
-      lastName: true,
-      profilePhoto: true,
-      dateOfBirth: true,
-      department: { select: { name: true } },
-    },
-    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-  })
+  // Who is away and who works from home also decide who should be in, for the attendance figures.
+  const needAway = see.attendance || see.leave
+  const needWfh = see.attendance || see.wfh
+  const people =
+    needAway || needWfh || see.people
+      ? await db.employee.findMany({
+          where: { isActive: true, status: "ACTIVE", ...VISIBLE_EMPLOYEE_FILTER },
+          select: {
+            id: true,
+            employeeNo: true,
+            firstName: true,
+            lastName: true,
+            profilePhoto: true,
+            dateOfBirth: true,
+            department: { select: { name: true } },
+          },
+          orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+        })
+      : []
   const ids = people.map((p) => p.id)
   const lead = (p: (typeof people)[number], note?: string): LeadPerson => ({
     id: p.id,
@@ -134,10 +154,12 @@ export async function getLeadershipDashboard(session: Session): Promise<Leadersh
     note,
   })
 
+  // A hidden part is never read: its slot resolves to null.
   const [
     awayDays,
     wfhToday,
     attendance,
+    calendarHoliday,
     pendingLeave,
     pendingWfh,
     pendingResignations,
@@ -153,27 +175,48 @@ export async function getLeadershipDashboard(session: Session): Promise<Leadersh
     portfolio,
     scores,
   ] = await Promise.all([
-    getAwayDaysForMany(ids, today, today),
-    db.wfhRequest.findMany({
-      where: { status: "APPROVED", date: { lte: todayDate }, endDate: { gte: todayDate } },
-      select: { employeeId: true },
-    }),
-    getAttendanceDirectory(today, today),
-    db.leaveRequest.count({ where: { status: "PENDING" } }),
-    db.wfhRequest.count({ where: { status: "PENDING" } }),
-    db.resignation.count({ where: { status: "PENDING" } }),
-    db.resignation.count({ where: { status: "APPROVED", employee: { isActive: true } } }),
-    db.checklistInstance.count({ where: { kind: "ONBOARDING", status: "IN_PROGRESS" } }),
-    db.employee.count({
-      where: { isActive: true, dateOfJoining: { gte: monthStart }, ...VISIBLE_EMPLOYEE_FILTER },
-    }),
-    db.jobPosting.count({ where: { status: "OPEN" } }),
-    db.applicant.count({ where: { createdAt: { gte: monthStart } } }),
-    db.payrollRecord.aggregate({
-      where: { month: prevMonth.getUTCMonth() + 1, year: prevMonth.getUTCFullYear() },
-      _sum: { netSalary: true },
-      _count: { id: true },
-    }),
+    needAway ? getAwayDaysForMany(ids, today, today) : null,
+    needWfh
+      ? db.wfhRequest.findMany({
+          where: { status: "APPROVED", date: { lte: todayDate }, endDate: { gte: todayDate } },
+          select: { employeeId: true },
+        })
+      : null,
+    see.attendance ? getAttendanceDirectory(today, today) : null,
+    // Without the away days, today's holiday comes straight from the calendar.
+    needAway
+      ? null
+      : db.holiday.findFirst({
+          where: { date: todayDate, isOptional: false },
+          select: { name: true },
+        }),
+    see.leave ? db.leaveRequest.count({ where: { status: "PENDING" } }) : null,
+    see.wfh ? db.wfhRequest.count({ where: { status: "PENDING" } }) : null,
+    see.resignations ? db.resignation.count({ where: { status: "PENDING" } }) : null,
+    see.resignations
+      ? db.resignation.count({ where: { status: "APPROVED", employee: { isActive: true } } })
+      : null,
+    see.onboarding
+      ? db.checklistInstance.count({ where: { kind: "ONBOARDING", status: "IN_PROGRESS" } })
+      : null,
+    see.people
+      ? db.employee.count({
+          where: {
+            isActive: true,
+            dateOfJoining: { gte: monthStart },
+            ...VISIBLE_EMPLOYEE_FILTER,
+          },
+        })
+      : null,
+    see.hiring ? db.jobPosting.count({ where: { status: "OPEN" } }) : null,
+    see.hiring ? db.applicant.count({ where: { createdAt: { gte: monthStart } } }) : null,
+    see.payroll
+      ? db.payrollRecord.aggregate({
+          where: { month: prevMonth.getUTCMonth() + 1, year: prevMonth.getUTCFullYear() },
+          _sum: { netSalary: true },
+          _count: { id: true },
+        })
+      : null,
     db.project.count({ where: { status: "ACTIVE" } }),
     db.projectTask.groupBy({
       by: ["projectId"],
@@ -200,10 +243,10 @@ export async function getLeadershipDashboard(session: Session): Promise<Leadersh
 
   // --- People today ---
   const byId = new Map(people.map((p) => [p.id, p]))
-  let holiday: string | null = null
+  let holiday: string | null = calendarHoliday?.name ?? null
   const away: LeadPerson[] = []
   const awayIds = new Set<string>()
-  for (const [id, days] of Object.entries(awayDays)) {
+  for (const [id, days] of Object.entries(awayDays ?? {})) {
     const day = days[0]
     const p = byId.get(id)
     if (!day || !p) continue
@@ -217,7 +260,7 @@ export async function getLeadershipDashboard(session: Session): Promise<Leadersh
       if (day.status !== "half-day") awayIds.add(id)
     }
   }
-  const wfhIds = new Set(wfhToday.map((w) => w.employeeId))
+  const wfhIds = new Set((wfhToday ?? []).map((w) => w.employeeId))
   const wfh = people.filter((p) => wfhIds.has(p.id)).map((p) => lead(p, "Working from home"))
   const md = today.slice(5)
   const birthdays = people
@@ -225,7 +268,7 @@ export async function getLeadershipDashboard(session: Session): Promise<Leadersh
     .map((p) => lead(p, "Birthday"))
 
   // --- Attendance: who is in, among those expected ---
-  const rows = attendance.ok ? attendance.data.rows : []
+  const rows = attendance?.ok ? attendance.data.rows : []
   const expectedRows = rows.filter((r) => !awayIds.has(r.employeeId))
   const came = (s: string) => s === "PRESENT" || s === "ON_DUTY" || s === "MISSING_PUNCH"
   const notIn = expectedRows
@@ -303,16 +346,52 @@ export async function getLeadershipDashboard(session: Session): Promise<Leadersh
     score: p.score,
   })
 
+  // --- Waiting on a decision, and the people and money numbers: each with its own scope ---
+  const approvals = {
+    ...(pendingLeave !== null && { leave: pendingLeave }),
+    ...(pendingWfh !== null && { wfh: pendingWfh }),
+    ...(pendingResignations !== null && { resignations: pendingResignations }),
+  }
+  const hr = {
+    ...(newJoiners !== null && { newJoinersThisMonth: newJoiners }),
+    ...(servingNotice !== null && { servingNotice }),
+    ...(onboarding !== null && { onboarding }),
+    ...(openJobs !== null && { openJobs }),
+    ...(applicants !== null && { applicantsThisMonth: applicants }),
+    ...(payroll !== null && {
+      payroll:
+        payroll._count.id > 0
+          ? {
+              net: payroll._sum.netSalary ?? 0,
+              count: payroll._count.id,
+              period: prevMonth.toLocaleString("en-IN", {
+                month: "short",
+                year: "numeric",
+                timeZone: "UTC",
+              }),
+            }
+          : null,
+    }),
+  }
+
   return {
     today,
-    people: { working: people.length, holiday, away, wfh, birthdays },
-    attendance: {
-      expected: expectedRows.length,
-      in: expectedRows.filter((r) => came(r.status)).length,
-      halfDay: expectedRows.filter((r) => r.status === "HALF_DAY").length,
-      notIn,
+    people: {
+      ...(see.leave && { working: people.length }),
+      holiday,
+      ...(see.leave && { away }),
+      ...(see.wfh && { wfh }),
+      ...(see.people && { birthdays }),
     },
-    approvals: { leave: pendingLeave, wfh: pendingWfh, resignations: pendingResignations },
+    ...(see.attendance && {
+      attendance: {
+        expected: expectedRows.length,
+        in: expectedRows.filter((r) => came(r.status)).length,
+        halfDay: expectedRows.filter((r) => r.status === "HALF_DAY").length,
+        notIn,
+      },
+    }),
+    ...(Object.keys(approvals).length > 0 && { approvals }),
     projects: {
       active: activeProjects,
       overdueTasks: overdueByProject.reduce((s, r) => s + r._count._all, 0),
@@ -332,24 +411,6 @@ export async function getLeadershipDashboard(session: Session): Promise<Leadersh
       // Lowest first, and never someone already in the top list.
       needsSupport: ranked.slice(5).slice(-5).reverse().map(toLead),
     },
-    hr: {
-      newJoinersThisMonth: newJoiners,
-      servingNotice,
-      onboarding,
-      openJobs,
-      applicantsThisMonth: applicants,
-      payroll:
-        payroll._count.id > 0
-          ? {
-              net: payroll._sum.netSalary ?? 0,
-              count: payroll._count.id,
-              period: prevMonth.toLocaleString("en-IN", {
-                month: "short",
-                year: "numeric",
-                timeZone: "UTC",
-              }),
-            }
-          : null,
-    },
+    ...(Object.keys(hr).length > 0 && { hr }),
   }
 }

@@ -4,7 +4,11 @@ import { useSession } from "next-auth/react"
 
 import { PageHeader } from "@/components/shared/page-header"
 import { CardGridSkeleton } from "@/components/shared/loading-skeleton"
-import { EmployeeDashboard, LeadershipDashboard } from "@/features/dashboard"
+import {
+  EmployeeDashboard,
+  LeadershipDashboard,
+  seesLeadershipDashboard,
+} from "@/features/dashboard"
 import { AnnouncementsCard, PhotoGalleryCard, BirthdaysCard } from "@/features/noticeboard"
 
 export function DashboardClient() {
@@ -18,9 +22,8 @@ export function DashboardClient() {
     day: "numeric",
   })
 
-  // Admins aren't regular employees: they get the company today. Everyone else, their own work.
-  const roles = session?.user.roles ?? []
-  const isAdmin = roles.includes("admin") || roles.includes("admin_")
+  // Admins and Project Controllers get the company today. Everyone else, their own work.
+  const isLeadership = seesLeadershipDashboard(session?.user.roles ?? [])
   const firstName = session?.user.firstName
   const isLoading = status === "loading"
 
@@ -33,7 +36,7 @@ export function DashboardClient() {
 
       {isLoading ? (
         <CardGridSkeleton count={4} />
-      ) : isAdmin ? (
+      ) : isLeadership ? (
         <LeadershipDashboard />
       ) : (
         <EmployeeDashboard />
