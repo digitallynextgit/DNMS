@@ -9,17 +9,33 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { Button } from "@/components/ui/button"
 import { Tabs } from "@/components/ui/tabs"
 import { TabsBar } from "@/components/shared/tabs-bar"
-import { DocumentList, DocumentUploadDialog } from "@/features/documents"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  DocumentList,
+  DocumentUploadDialog,
+  EMPLOYEE_DOCUMENT_CATEGORY,
+  EMPLOYEE_DOCUMENT_TYPES,
+} from "@/features/documents"
 import { usePermissions } from "@/features/admin/hooks/use-permissions"
 import { ADMIN_DOCUMENT_ROLES } from "@/lib/constants"
 
 const CATEGORY_TABS = [
   { label: "All", value: "" },
   { label: "Job Description", value: "JOB_DESCRIPTION" },
+  { label: "Employee Documents", value: EMPLOYEE_DOCUMENT_CATEGORY },
 ] as const
 
 /** What an Admin Document can be filed as. */
-const ADMIN_CATEGORIES = ["JOB_DESCRIPTION", "OTHER"] as const
+const ADMIN_CATEGORIES = ["JOB_DESCRIPTION", EMPLOYEE_DOCUMENT_CATEGORY, "OTHER"] as const
+
+/** The type filter's "everything" value (a Select item can't have an empty value). */
+const ALL_TYPES = "all"
 
 export default function AdminDocumentsPage() {
   const { roles, isAdmin_, isLoading } = usePermissions()
@@ -28,10 +44,19 @@ export default function AdminDocumentsPage() {
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<string>("")
+  const [docType, setDocType] = useState<string>(ALL_TYPES)
   const [page, setPage] = useUrlPage()
+
+  const onEmployeeTab = selectedCategory === EMPLOYEE_DOCUMENT_CATEGORY
 
   function handleCategoryChange(val: string) {
     setSelectedCategory(val)
+    setDocType(ALL_TYPES)
+    setPage(1)
+  }
+
+  function handleDocTypeChange(val: string) {
+    setDocType(val)
     setPage(1)
   }
 
@@ -59,27 +84,49 @@ export default function AdminDocumentsPage() {
         }
       />
 
-      <Tabs value={selectedCategory} onValueChange={handleCategoryChange} className="w-full">
-        <TabsBar items={CATEGORY_TABS} />
-      </Tabs>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs value={selectedCategory} onValueChange={handleCategoryChange}>
+          <TabsBar items={CATEGORY_TABS} />
+        </Tabs>
+        {onEmployeeTab && (
+          <Select value={docType} onValueChange={handleDocTypeChange}>
+            <SelectTrigger className="w-full sm:w-64" aria-label="Document type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_TYPES}>All document types</SelectItem>
+              {EMPLOYEE_DOCUMENT_TYPES.map((t) => (
+                <SelectItem key={t.value} value={t.value}>
+                  {t.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
 
       <DocumentList
         scope="admin"
         canUpload
         canDelete
         selectedCategory={selectedCategory || undefined}
+        docType={onEmployeeTab && docType !== ALL_TYPES ? docType : undefined}
         onUploadClick={() => setUploadOpen(true)}
         page={page}
         onPageChange={setPage}
       />
 
-      <DocumentUploadDialog
-        open={uploadOpen}
-        onOpenChange={setUploadOpen}
-        adminOnly
-        categories={ADMIN_CATEGORIES}
-        defaultCategory="JOB_DESCRIPTION"
-      />
+      {/* Mounted while open, so each upload starts from the tab (and type) being looked at. */}
+      {uploadOpen && (
+        <DocumentUploadDialog
+          open
+          onOpenChange={setUploadOpen}
+          adminOnly
+          categories={ADMIN_CATEGORIES}
+          defaultCategory={onEmployeeTab ? EMPLOYEE_DOCUMENT_CATEGORY : "JOB_DESCRIPTION"}
+          defaultDocType={onEmployeeTab && docType !== ALL_TYPES ? docType : ""}
+        />
+      )}
     </div>
   )
 }

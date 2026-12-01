@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { formatDate, formatFileSize, cn, truncate } from "@/lib/utils"
 import { DOCUMENT_CATEGORY_LABELS } from "@/lib/constants"
 import { apiFetch } from "@/lib/api-fetch"
+import { employeeDocTypeLabel } from "../lib/employee-document-types"
 
 interface DocumentCardDocument {
   id: string
@@ -17,6 +18,8 @@ interface DocumentCardDocument {
   fileSize: number
   mimeType: string
   category: string
+  /** Employee Documents only: which paper it is. */
+  docType?: string | null
   createdAt: Date | string
   expiresAt?: Date | string | null
 }
@@ -69,7 +72,11 @@ function isExpired(expiresAt: Date | string): boolean {
 
 export function DocumentCard({ document, onDelete, canDelete, employeeId }: DocumentCardProps) {
   const { Icon, colorClass } = getFileIcon(document.mimeType)
-  const categoryLabel = DOCUMENT_CATEGORY_LABELS[document.category] ?? document.category
+  // An employee paper shows what it is ("Aadhaar card"), not the generic category.
+  const categoryLabel =
+    employeeDocTypeLabel(document.docType) ??
+    DOCUMENT_CATEGORY_LABELS[document.category] ??
+    document.category
 
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [viewLoading, setViewLoading] = useState(false)

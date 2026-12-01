@@ -134,7 +134,7 @@ export const HR_OPS_CONTENT: DescriptionMap = {
     summary:
       "List company-wide documents (policies, templates, handbooks) - not employees' personal documents (those are under /api/employees/[id]/documents). Needs document:read, which every employee has.",
     query:
-      "category: IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|OTHER; scope: admin (the Admin Documents, for admins and HR only; default lists the company documents); page; limit (default 10, max 100).",
+      "category: IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER; scope: admin (the Admin Documents, for admins and HR only; default lists the company documents); docType (with category=EMPLOYEE_DOCUMENT): AADHAAR|CERT_10TH|CERT_12TH|GRADUATION|SALARY_SLIP|RELIEVING_LETTER|OFFER_LETTER|BANK_STATEMENT; page; limit (default 10, max 100).",
     keywords: [
       "company documents",
       "policies",
@@ -428,9 +428,10 @@ export const HR_OPS_CONTENT: DescriptionMap = {
   "POST /api/documents": {
     summary:
       "Upload a document - a company-wide one (policy, template), or a personal one for an employee when employeeId is given. Needs document:write.",
-    body: "multipart form: file (required), title (required), description?, category? (IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|OTHER), employeeId?, expiresAt?",
-    keywords: ["upload document", "add policy", "upload company file"],
-    notes: "File upload - not possible through the AI connector.",
+    body: "multipart form: file (required), title (required), description?, category? (IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER), docType? (required with EMPLOYEE_DOCUMENT), adminOnly? (1 = an Admin Document), employeeId?, expiresAt?",
+    keywords: ["upload document", "add policy", "upload company file", "upload employee document"],
+    notes:
+      "File upload - not possible through the AI connector. EMPLOYEE_DOCUMENT is Admin Documents only (adminOnly=1, no employeeId) and each docType takes only its own formats, checked against the file's first bytes: AADHAAR, CERT_10TH, CERT_12TH and GRADUATION take PDF, JPG or PNG; SALARY_SLIP, RELIEVING_LETTER, OFFER_LETTER and BANK_STATEMENT take PDF only (422 otherwise).",
   },
   "POST /api/hr-checklists": {
     summary:

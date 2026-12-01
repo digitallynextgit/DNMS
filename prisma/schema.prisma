@@ -271,6 +271,8 @@ enum DocumentCategory {
   COMPANY_POLICY
   TEMPLATE
   JOB_DESCRIPTION
+  /// Admin Documents > Employee Documents (Aadhaar, certificates, payslips...); kind in Document.docType.
+  EMPLOYEE_DOCUMENT
   OTHER
 }
 
@@ -765,6 +767,8 @@ model Document {
   isCompanyDoc Boolean          @default(false) @map("is_company_doc")
   /// Admin Documents: seen by admins and HR only (company-wide documents only).
   adminOnly    Boolean          @default(false) @map("admin_only")
+  /// EMPLOYEE_DOCUMENT only: which paper it is (features/documents/lib/employee-document-types.ts).
+  docType      String?          @map("doc_type")
   expiresAt    DateTime?        @map("expires_at")
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")

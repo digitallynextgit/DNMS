@@ -420,8 +420,12 @@ export const DOCUMENT_CATEGORY_LABELS: Record<string, string> = {
   COMPANY_POLICY: "Company Policy",
   TEMPLATE: "Template",
   JOB_DESCRIPTION: "Job Description",
+  EMPLOYEE_DOCUMENT: "Employee Document",
   OTHER: "Other",
 }
+
+/** Categories only Admin Documents files; other upload screens leave them out of their picker. */
+export const ADMIN_ONLY_DOCUMENT_CATEGORIES: readonly string[] = ["EMPLOYEE_DOCUMENT"]
 
 export const ALLOWED_FILE_TYPES = [
   "application/pdf",

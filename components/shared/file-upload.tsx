@@ -11,6 +11,8 @@ interface FileUploadProps {
   accept?: string
   maxSize?: number
   onFileSelect: (file: File) => void
+  /** Extra check after type and size, e.g. reading the file's first bytes; returns why it's refused. */
+  validate?: (file: File) => Promise<string | null>
   isUploading?: boolean
   className?: string
 }
@@ -56,6 +58,7 @@ export function FileUpload({
   accept,
   maxSize = 20 * 1024 * 1024,
   onFileSelect,
+  validate,
   isUploading = false,
   className,
 }: FileUploadProps) {
@@ -85,8 +88,8 @@ export function FileUpload({
     return null
   }
 
-  const handleFile = (file: File) => {
-    const validationError = validateFile(file)
+  const handleFile = async (file: File) => {
+    const validationError = validateFile(file) ?? (validate ? await validate(file) : null)
     if (validationError) {
       setError(validationError)
       setSelectedFile(null)
@@ -115,14 +118,14 @@ export function FileUpload({
     setIsDragging(false)
     const file = e.dataTransfer.files[0]
     if (file) {
-      handleFile(file)
+      void handleFile(file)
     }
   }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      handleFile(file)
+      void handleFile(file)
     }
   }
 

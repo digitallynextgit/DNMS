@@ -26,6 +26,8 @@ interface DocumentListProps {
   onPageChange?: (page: number) => void
   /** "admin" lists the Admin Documents (admins and HR only) instead of the company ones. */
   scope?: DocumentScope
+  /** Employee Documents tab: only this kind (AADHAAR, SALARY_SLIP...). */
+  docType?: string
 }
 
 function DocumentListSkeleton() {
@@ -102,6 +104,7 @@ function CompanyDocumentListInner({
   page = 1,
   onPageChange,
   scope = "company",
+  docType,
 }: {
   category?: string
   canDelete?: boolean
@@ -110,8 +113,9 @@ function CompanyDocumentListInner({
   page?: number
   onPageChange?: (page: number) => void
   scope?: DocumentScope
+  docType?: string
 }) {
-  const { data, isLoading } = useCompanyDocuments(category, page, 10, scope)
+  const { data, isLoading } = useCompanyDocuments(category, page, 10, scope, docType)
   const deleteMutation = useDeleteDocument()
 
   const documents = data?.data ?? []
@@ -173,6 +177,7 @@ export function DocumentList({
   page,
   onPageChange,
   scope,
+  docType,
 }: DocumentListProps) {
   if (employeeId) {
     return (
@@ -194,6 +199,7 @@ export function DocumentList({
       page={page}
       onPageChange={onPageChange}
       scope={scope}
+      docType={docType}
     />
   )
 }

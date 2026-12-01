@@ -44,6 +44,7 @@ import { cn, formatDate, employeeSlug } from "@/lib/utils"
 import {
   EMPLOYMENT_TYPE_LABELS,
   DOCUMENT_CATEGORY_LABELS,
+  ADMIN_ONLY_DOCUMENT_CATEGORIES,
   ALLOWED_FILE_TYPES,
   MAX_FILE_SIZE,
 } from "@/lib/constants"
@@ -1514,11 +1515,15 @@ export function EmployeeForm({ mode, employeeId, defaultEmploymentType }: Employ
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {Object.entries(DOCUMENT_CATEGORY_LABELS).map(([value, label]) => (
-                                <SelectItem key={value} value={value}>
-                                  {label}
-                                </SelectItem>
-                              ))}
+                              {Object.entries(DOCUMENT_CATEGORY_LABELS)
+                                .filter(
+                                  ([value]) => !ADMIN_ONLY_DOCUMENT_CATEGORIES.includes(value),
+                                )
+                                .map(([value, label]) => (
+                                  <SelectItem key={value} value={value}>
+                                    {label}
+                                  </SelectItem>
+                                ))}
                             </SelectContent>
                           </Select>
                         </FormField>

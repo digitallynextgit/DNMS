@@ -20,7 +20,21 @@ import {
   getAuditMeta,
 } from "@/server/action-guard"
 import { ok, fail, runAction, serialize, type ActionResult } from "@/server/action-result"
+import {
+  EMPLOYEE_DOCUMENT_CATEGORY,
+  EMPLOYEE_DOC_HEAD_BYTES,
+  employeeDocFileProblem,
+  isEmployeeDocType,
+} from "../lib/employee-document-types"
 import { resolvePagination, paginationMeta } from "@/lib/pagination"
+
+/** The type to store for an employee paper whose browser reported none (the content check passed). */
+function contentTypeOf(name: string): string {
+  const ext = name.slice(name.lastIndexOf(".")).toLowerCase()
+  if (ext === ".pdf") return "application/pdf"
+  if (ext === ".png") return "image/png"
+  return "image/jpeg"
+}
 
 /** "company": what every employee may read. "admin": Admin Documents, for admins and HR only. */
 export type DocumentScope = "company" | "admin"
@@ -34,7 +48,7 @@ export function canSeeAdminDocuments(session: Session): boolean {
 
 export async function getCompanyDocuments(
   category?: string,
-  filters: { page?: number; limit?: number } = {},
+  filters: { page?: number; limit?: number; docType?: string } = {},
   scope: DocumentScope = "company",
 ): Promise<ActionResult<unknown>> {
   return runAction(async () => {
@@ -46,6 +60,10 @@ export async function getCompanyDocuments(
     // The two lists never mix: an Admin Document is not in the company list, and vice versa.
     const where: Record<string, unknown> = { isCompanyDoc: true, adminOnly: scope === "admin" }
     if (category) where.category = category
+    // One kind of employee document (Aadhaar, salary slip...) within the Employee Documents tab.
+    if (category === EMPLOYEE_DOCUMENT_CATEGORY && isEmployeeDocType(filters.docType)) {
+      where.docType = filters.docType
+    }
 
     const [documents, total] = await Promise.all([
       db.document.findMany({ where, orderBy: { createdAt: "desc" }, skip, take }),
@@ -85,13 +103,12 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult<u
     if (!file) return fail("No file provided")
     if (file.size > MAX_FILE_SIZE)
       return fail(`File size exceeds the ${MAX_FILE_SIZE / (1024 * 1024)}MB limit`)
-    if (!ALLOWED_FILE_TYPES.includes(file.type))
-      return fail(`File type '${file.type}' is not allowed`)
 
     const rawMeta = {
       title: formData.get("title") as string,
       description: (formData.get("description") as string) || undefined,
       category: (formData.get("category") as string) || "OTHER",
+      docType: (formData.get("docType") as string) || undefined,
       employeeId: (formData.get("employeeId") as string) || undefined,
       expiresAt: (formData.get("expiresAt") as string) || undefined,
     }
@@ -99,10 +116,28 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult<u
     if (!metaResult.success) return fail("Invalid metadata", metaResult.error.flatten())
     const meta = metaResult.data
 
+    const isEmployeeDoc = meta.category === EMPLOYEE_DOCUMENT_CATEGORY
+    const buffer = Buffer.from(await file.arrayBuffer())
+    if (isEmployeeDoc) {
+      // Employee papers are Admin Documents only, and each kind takes only its own formats -
+      // checked against the file's first bytes, not just its name or reported type.
+      if (!adminOnly || meta.employeeId)
+        return fail("Employee documents can only be uploaded in Admin Documents")
+      const problem = employeeDocFileProblem(meta.docType ?? "", {
+        name: file.name,
+        type: file.type,
+        head: buffer.subarray(0, EMPLOYEE_DOC_HEAD_BYTES),
+      })
+      if (problem) return fail(problem, undefined, 422)
+    } else if (!ALLOWED_FILE_TYPES.includes(file.type)) {
+      return fail(`File type '${file.type}' is not allowed`)
+    }
+
     const id = crypto.randomUUID()
     const objectKey = getObjectKey(`documents/${meta.employeeId || "company"}`, file.name, id)
-    const buffer = Buffer.from(await file.arrayBuffer())
-    await uploadFile(objectKey, buffer, file.type, file.size)
+    // A browser that reports no type: store the one the content check proved.
+    const contentType = file.type || (isEmployeeDoc ? contentTypeOf(file.name) : file.type)
+    await uploadFile(objectKey, buffer, contentType, file.size)
 
     const isCompanyDoc = !meta.employeeId
     const document = await db.document.create({
@@ -113,13 +148,14 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult<u
         category: meta.category as DocumentCategory,
         fileName: file.name,
         fileSize: file.size,
-        mimeType: file.type,
+        mimeType: contentType,
         objectKey,
         employeeId: meta.employeeId ?? null,
         uploadedById: session.user.id,
         isCompanyDoc,
         // Only a company-wide document can be admin-only; a locker document has its own rules.
         adminOnly: adminOnly && isCompanyDoc,
+        docType: isEmployeeDoc ? (meta.docType ?? null) : null,
         expiresAt: meta.expiresAt ? new Date(meta.expiresAt) : null,
       },
     })
@@ -133,6 +169,7 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult<u
       changes: {
         title: document.title,
         category: document.category,
+        docType: document.docType,
         fileName: document.fileName,
         fileSize: document.fileSize,
         employeeId: document.employeeId,

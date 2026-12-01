@@ -22,6 +22,8 @@ export interface DocumentRecord {
   uploadedById: string
   isCompanyDoc: boolean
   adminOnly: boolean
+  /** Employee Documents only: which paper it is (AADHAAR, SALARY_SLIP...). */
+  docType?: string | null
   expiresAt: string | null
   createdAt: string
   updatedAt: string
@@ -48,8 +50,8 @@ export interface CompanyDocumentsResult {
 export const documentKeys = {
   all: ["documents"] as const,
   employee: (employeeId: string) => ["documents", "employee", employeeId] as const,
-  company: (category?: string, page?: number, scope: DocumentScope = "company") =>
-    ["documents", "company", scope, category ?? "all", page ?? 1] as const,
+  company: (category?: string, page?: number, scope: DocumentScope = "company", docType?: string) =>
+    ["documents", "company", scope, category ?? "all", page ?? 1, docType ?? "all"] as const,
   url: (id: string) => ["documents", "url", id] as const,
 }
 
@@ -71,12 +73,14 @@ export function useCompanyDocuments(
   page = 1,
   limit = 10,
   scope: DocumentScope = "company",
+  docType?: string,
 ) {
   return useQuery<CompanyDocumentsResult>({
-    queryKey: documentKeys.company(category, page, scope),
+    queryKey: documentKeys.company(category, page, scope, docType),
     queryFn: async () => {
       const params = new URLSearchParams()
       if (category) params.set("category", category)
+      if (docType) params.set("docType", docType)
       if (scope === "admin") params.set("scope", "admin")
       params.set("page", String(page))
       params.set("limit", String(limit))
