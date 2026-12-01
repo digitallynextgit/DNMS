@@ -43,6 +43,9 @@ const PUBLIC_PREFIXES = [
   "/api/public",
   // Punch terminal: no session; the handler checks ATTENDANCE_HOOK_SECRET.
   "/api/attendance/hook",
+  // Voice agent service posting a call's result: the handler checks the service key and the
+  // call's one-time token.
+  "/api/voice-agent/hook",
   // AI connector: MCP must send its own 401 + WWW-Authenticate, and OAuth/.well-known are
   // called server-to-server. The consent PAGE is not listed - it needs the session.
   "/api/mcp",

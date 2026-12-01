@@ -685,6 +685,7 @@ model Employee {
   quizScorecard        QuizScorecard?           @relation("QuizScorecardEmployee")
   quizRoundsScored     QuizScorecardRound[]     @relation("QuizRoundScorer")
   weeklyReviewsGiven   JoineeWeeklyReviewWeek[] @relation("JoineeWeeklyReviewer")
+  voiceCallsPlaced     VoiceCall[]              @relation("VoiceCallPlacedBy")
 
   managedTeams               ProjectTeam[]          @relation("TeamManager")
   projectTeamMemberships     ProjectTeamMember[]    @relation("ProjectTeamMembership")
@@ -1901,6 +1902,11 @@ model Project {
   recipients     ProjectRecipient[]
   campaigns      ProjectCampaign[]
 
+  voiceAgent    ProjectVoiceAgent?
+  voiceScripts  VoiceScript[]
+  voiceContacts VoiceContact[]
+  voiceCalls    VoiceCall[]
+
   assets         ProjectAsset[]
   uptimeMonitors UptimeMonitor[]
 
@@ -2530,6 +2536,174 @@ model ProjectTeamMember {
   @@index([employeeId])
   @@index([tenantId])
   @@map("project_team_members")
+}
+
+// ── Voice agent (Project -> Voice Agent tab) ─────────────────────────────────────────────────
+// An AI voice agent that phones people for the project's brand. DNMS keeps the settings, scripts,
+// contacts and call log, and runs every safety check; the voice agent service (VOICE_AGENT_URL,
+// a Python/Pipecat app on Plivo) only dials, talks, and posts the result back.
+
+enum VoiceCallMode {
+  /// Rings only the project's test numbers.
+  TEST
+  /// Rings anyone not on the do-not-call list; needs real calls armed and an approved script.
+  REAL
+}
+
+enum VoiceCallStatus {
+  /// Handed to the voice agent service; it is ringing.
+  DIALING
+  /// They picked up and the agent is talking.
+  IN_PROGRESS
+  /// A conversation happened; see outcome.
+  COMPLETED
+  NO_ANSWER
+  BUSY
+  FAILED
+}
+
+/// One per project: how its voice agent sounds and the rules every call must pass.
+model ProjectVoiceAgent {
+  tenantId          String   @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id                String   @id @default(uuid()) @map("id")
+  projectId         String   @unique @map("project_id")
+  /// Master switch: no calls of any kind while off.
+  enabled           Boolean  @default(false) @map("enabled")
+  /// The name it introduces itself with, e.g. "Riya". Null = "a voice assistant".
+  agentName         String?  @map("agent_name")
+  /// Who it calls for. Null = the project's name.
+  brandName         String?  @map("brand_name")
+  /// A Sarvam bulbul:v3 voice (features/voice-agent/lib/voice-options.ts).
+  voice             String   @default("priya") @map("voice")
+  /// BCP-47, e.g. en-IN or hi-IN. Scripts may override it.
+  language          String   @default("en-IN") @map("language")
+  /// Says it is an AI assistant in its first sentence. Off = only when sincerely asked.
+  discloseAi        Boolean  @default(true) @map("disclose_ai")
+  /// Real calls only inside these hours (IST, "HH:MM") and days (0 = Sunday ... 6 = Saturday).
+  callWindowStart   String   @default("10:00") @map("call_window_start")
+  callWindowEnd     String   @default("19:00") @map("call_window_end")
+  callDays          Int[]    @default([1, 2, 3, 4, 5, 6]) @map("call_days")
+  maxCallMinutes    Int      @default(8) @map("max_call_minutes")
+  ringTimeoutSecs   Int      @default(30) @map("ring_timeout_secs")
+  /// Real calls per number, answered or not. After one conversation, no more.
+  maxRealAttempts   Int      @default(2) @map("max_real_attempts")
+  /// E.164 numbers a TEST call may ring (the team's own phones).
+  testNumbers       String[] @default([]) @map("test_numbers")
+  /// Off = REAL calls are refused. Turn on only once a test call sounded right.
+  realCallsArmed    Boolean  @default(false) @map("real_calls_armed")
+  updatedById       String?  @map("updated_by_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("project_voice_agents")
+}
+
+/// What the agent says on one kind of call. Its body becomes the agent's instructions.
+model VoiceScript {
+  tenantId     String   @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id           String   @id @default(uuid()) @map("id")
+  projectId    String   @map("project_id")
+  name         String   @map("name")
+  /// SALES | FOLLOW_UP | FEEDBACK | REMINDER | CUSTOM
+  purpose      String   @default("CUSTOM") @map("purpose")
+  /// Null = the agent's language / voice.
+  language     String?  @map("language")
+  voice        String?  @map("voice")
+  /// Said word for word as the first thing after the greeting. Null = the agent opens in its own words.
+  openingLine  String?  @map("opening_line") @db.Text
+  /// The facts and the flow, in plain words. The agent says nothing beyond it.
+  body         String   @map("body") @db.Text
+  /// How a call on this script can end (snake_case), besides the standard ones every call has.
+  outcomes     String[] @default([]) @map("outcomes")
+  /// The agent offers to take a message and saves it.
+  takeMessages Boolean  @default(false) @map("take_messages")
+  /// Approved for REAL calls. Off = test calls only.
+  realAllowed  Boolean  @default(false) @map("real_allowed")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdById  String?  @map("created_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  calls   VoiceCall[]
+
+  @@index([projectId])
+  @@index([tenantId])
+  @@map("voice_scripts")
+}
+
+/// Someone the project's agent may call. doNotCall = never again (set by them on a call, or by hand).
+model VoiceContact {
+  tenantId    String    @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id          String    @id @default(uuid()) @map("id")
+  projectId   String    @map("project_id")
+  name        String    @map("name")
+  /// E.164, e.g. +919876543210.
+  phone       String    @map("phone")
+  tags        String[]  @default([]) @map("tags")
+  /// For the team only; the agent never sees it.
+  notes       String?   @map("notes")
+  /// What the agent may know and use on a call, e.g. what's in their cart.
+  context     String?   @map("context") @db.Text
+  doNotCall   Boolean   @default(false) @map("do_not_call")
+  doNotCallAt DateTime? @map("do_not_call_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  calls   VoiceCall[]
+
+  @@unique([projectId, phone])
+  @@index([tenantId])
+  @@map("voice_contacts")
+}
+
+/// One call placed by the project's voice agent, and how it went.
+model VoiceCall {
+  tenantId        String          @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id              String          @id @default(uuid()) @map("id")
+  projectId       String          @map("project_id")
+  scriptId        String?         @map("script_id")
+  contactId       String?         @map("contact_id")
+  /// Snapshots: the call keeps its record if the script or contact is deleted or edited.
+  scriptName      String          @map("script_name")
+  name            String          @map("name")
+  phone           String          @map("phone")
+  mode            VoiceCallMode   @map("mode")
+  /// The details the agent was given about them for this call (e.g. their cart).
+  context         String?         @map("context") @db.Text
+  status          VoiceCallStatus @default(DIALING) @map("status")
+  /// The end_call outcome the agent picked, e.g. interested or do_not_call.
+  outcome         String?         @map("outcome")
+  summary         String?         @map("summary") @db.Text
+  /// What they asked the agent to pass on, in their words.
+  message         String?         @map("message") @db.Text
+  /// "[Speaker] text" lines.
+  transcript      String?         @map("transcript") @db.Text
+  durationSec     Int?            @map("duration_sec")
+  error           String?         @map("error")
+  /// The voice agent service's id for the call.
+  agentRef        String?         @map("agent_ref")
+  /// sha256 of the one-time token the service sends back with the result.
+  resultTokenHash String?         @map("result_token_hash")
+  placedById      String?         @map("placed_by_id")
+  connectedAt     DateTime?       @map("connected_at")
+  endedAt         DateTime?       @map("ended_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  script   VoiceScript?  @relation(fields: [scriptId], references: [id], onDelete: SetNull)
+  contact  VoiceContact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  placedBy Employee?     @relation("VoiceCallPlacedBy", fields: [placedById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([projectId, phone])
+  @@index([tenantId])
+  @@map("voice_calls")
 }
 
 /// Who owns one of a project's services. Only for codes in Project.services, and only someone on the

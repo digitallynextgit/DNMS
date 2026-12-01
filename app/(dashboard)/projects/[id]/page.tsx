@@ -57,6 +57,7 @@ import {
   Building2,
   Boxes,
   ArrowRight,
+  PhoneCall,
 } from "lucide-react"
 import { ProjectFormDialog } from "@/features/projects/components/project-form-dialog"
 import { ProjectLeads, leadFormValues } from "@/features/projects/components/project-leads"
@@ -166,6 +167,9 @@ const ProjectMonitoringTab = dynamic(
   () => import("@/features/monitoring").then((m) => m.ProjectMonitoringTab),
   { loading: tabFallback },
 )
+const VoiceAgentTab = dynamic(() => import("@/features/voice-agent").then((m) => m.VoiceAgentTab), {
+  loading: tabFallback,
+})
 
 /** Every valid ?tab= value. The tab bar is typed against it, so a tab missing here fails the build. */
 const PROJECT_TABS = [
@@ -187,6 +191,7 @@ const PROJECT_TABS = [
   "monitoring",
   "mailer",
   "sales",
+  "voice",
 ] as const
 
 const KickoffTab = dynamic(
@@ -271,7 +276,8 @@ export default function ProjectDetailPage() {
   const hasSales = (project?.services ?? []).includes("BD")
   const shownTab =
     Boolean(project) &&
-    ((!canManage && (activeTab === "passwords" || activeTab === "kickoff")) ||
+    ((!canManage &&
+      (activeTab === "passwords" || activeTab === "kickoff" || activeTab === "voice")) ||
       (activeTab === "sales" && !hasSales))
       ? "overview"
       : activeTab
@@ -452,6 +458,10 @@ export default function ProjectDetailPage() {
               { value: "mailer", label: "Mailer", icon: Mail },
               // Projects where we sell for the client (the BD / Sales service).
               ...(hasSales ? [{ value: "sales" as const, label: "Sales", icon: Handshake }] : []),
+              // Places real phone calls: Account Managers and project admins only, like its APIs.
+              ...(canManage
+                ? [{ value: "voice" as const, label: "Voice Agent", icon: PhoneCall }]
+                : []),
               // Portal access lives on the client's page (Clients -> Contacts), not here.
             ] satisfies {
               value: (typeof PROJECT_TABS)[number]
@@ -618,6 +628,12 @@ export default function ProjectDetailPage() {
         <TabsContent value="mailer" className="mt-4">
           <ProjectMailerTab projectRef={projectRef} canManage />
         </TabsContent>
+
+        {canManage && (
+          <TabsContent value="voice" className="mt-4">
+            <VoiceAgentTab projectRef={projectRef} canManage={canManage} />
+          </TabsContent>
+        )}
       </Tabs>
 
       <ProjectFormDialog

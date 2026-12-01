@@ -1,0 +1,31 @@
+[project]
+name = "dnms-voice-agent"
+version = "0.1.0"
+description = "DNMS voice agent service: dials over Plivo and talks (Sarvam + Claude) on the script DNMS sends."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "pipecat-ai[anthropic,runner,sarvam,silero,webrtc,websocket]==1.15.0",
+    "fastapi",
+    "httpx",
+    "plivo>=4.63,<5",
+    "python-dotenv",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=1", "ruff>=0.12.11,<1"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# `ruff format` keeps code within line-length; prompt text and docstrings may run longer.
+ignore = ["E501"]

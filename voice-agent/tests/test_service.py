@@ -1,0 +1,391 @@
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pipecat.frames.frames import EndWorkerFrame
+from plivo.utils.signature_v3 import construct_post_url, get_signature_v3
+
+import calls
+from calls import CallService, StartCall
+from pipeline import build_transcript
+from plivo_api import place_call, signature_ok, stream_xml, unreached_outcome
+from session import CallLog, CallRequest, CallSession
+from settings import load_settings
+from tools import CallResources, build_tools, end_call, save_message
+
+DNMS = "https://dnms.test/api/voice-agent/hook/call-1"
+OUTCOMES = ["converted", "not_interested", "callback_later", "do_not_call", "voicemail"]
+
+
+def settings(tmp_path, **overrides):
+    base = replace(
+        load_settings(),
+        anthropic_api_key="sk-test",
+        sarvam_api_key="sarvam-test",
+        plivo_auth_id="MAXXXXXXXXXXXXXXXXXX",
+        plivo_auth_token="plivo-token",
+        plivo_from_number="+918065534126",
+        public_base_url="https://agent.example.ngrok.app",
+        api_key="service-key",
+        result_url_prefixes=(),
+        max_active_calls=3,
+        dry_run=False,
+        data_dir=tmp_path,
+    )
+    return replace(base, **overrides)
+
+
+class FakeServers:
+    """Plivo and DNMS behind one httpx mock transport, recording every request."""
+
+    def __init__(self, plivo_status=202, anthropic_status=200, tunnel_up=True):
+        self.plivo_status = plivo_status
+        self.anthropic_status = anthropic_status
+        self.tunnel_up = tunnel_up
+        self.requests: list[httpx.Request] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.url.host == "api.anthropic.com":
+            return httpx.Response(self.anthropic_status, json={"data": []})
+        if request.url.host == "agent.example.ngrok.app" and request.url.path == "/ping":
+            if not self.tunnel_up:
+                return httpx.Response(404, text="ERR_NGROK_3200 endpoint offline")
+            return httpx.Response(200, json={"ok": True, "service": "dnms-voice-agent"})
+        if request.url.host == "api.plivo.com":
+            if self.plivo_status >= 300:
+                return httpx.Response(self.plivo_status, json={"error": "insufficient balance"})
+            return httpx.Response(202, json={"message": "call fired", "request_uuid": "req-123"})
+        if request.url.host == "dnms.test":
+            return httpx.Response(200, json={"ok": True})
+        return httpx.Response(404)
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+
+    def to(self, host: str) -> list[httpx.Request]:
+        return [r for r in self.requests if r.url.host == host]
+
+
+def body(**overrides) -> StartCall:
+    data = {
+        "to": "+919876543210",
+        "name": "Rahul",
+        "mode": "test",
+        "language": "en-IN",
+        "voice": "priya",
+        "instruction": "You are a helpful voice assistant calling about a cart. " * 2,
+        "outcomes": OUTCOMES,
+        "takeMessages": True,
+        "ringTimeoutSecs": 25,
+        "timeLimitSecs": 300,
+        "resultUrl": DNMS,
+        "resultToken": "one-time-token-1234567890",
+    }
+    return StartCall(**{**data, **overrides})
+
+
+def signed_headers(token: str, url: str, form: dict[str, str]) -> dict[str, str]:
+    nonce = "12345678901234567890"
+    signature = get_signature_v3(
+        token.encode(), construct_post_url(url, form).decode(), nonce.encode()
+    ).decode()
+    return {"x-plivo-signature-v3": signature, "x-plivo-signature-v3-nonce": nonce}
+
+
+def request(**overrides) -> CallRequest:
+    b = body()
+    data = dict(
+        to=b.to,
+        name=b.name,
+        mode=b.mode,
+        language=b.language,
+        voice=b.voice,
+        instruction=b.instruction,
+        outcomes=tuple(b.outcomes),
+        take_messages=True,
+        ring_timeout_secs=25,
+        time_limit_secs=300,
+        result_url=DNMS,
+        result_token=b.resultToken,
+    )
+    return CallRequest(**{**data, **overrides})
+
+
+# ── Plivo ────────────────────────────────────────────────────────────────
+
+
+def test_stream_xml_streams_both_ways_at_8khz():
+    xml = stream_xml("wss://agent.example/plivo/ws/abc")
+    assert 'bidirectional="true"' in xml and "audio/x-mulaw;rate=8000" in xml
+    assert "wss://agent.example/plivo/ws/abc" in xml
+
+
+def test_unreached_outcomes():
+    assert unreached_outcome({"CallStatus": "busy"}, False) == "busy"
+    assert unreached_outcome({"CallStatus": "no-answer"}, False) == "no_answer"
+    assert unreached_outcome({"CallStatus": "failed"}, False) == "failed"
+    assert unreached_outcome({"CallStatus": "completed"}, True) == "failed"
+
+
+def test_signature_check_accepts_plivo_and_rejects_tampering(tmp_path):
+    s = settings(tmp_path)
+    url = "https://agent.example.ngrok.app/plivo/answer/abc"
+    form = {"CallUUID": "c-1", "From": "+918065534126"}
+    headers = signed_headers(s.plivo_auth_token, url, form)
+    assert signature_ok(s, url, form, headers)
+    assert not signature_ok(s, url, {**form, "From": "+911111111111"}, headers)
+    assert not signature_ok(s, url, form, {})
+
+
+async def test_place_call_uses_the_calls_own_limits(tmp_path):
+    fakes = FakeServers()
+    uuid = await place_call(
+        settings(tmp_path),
+        "+919876543210",
+        "https://a/answer",
+        "https://a/hangup",
+        ring_timeout_secs=25,
+        time_limit_secs=300,
+        client=fakes.client(),
+    )
+    sent = json.loads(fakes.to("api.plivo.com")[0].content)
+    assert uuid == "req-123"
+    assert sent["from"] == "+918065534126" and sent["to"] == "+919876543210"
+    assert sent["ring_timeout"] == 25 and sent["time_limit"] == 300
+
+
+# ── /calls ───────────────────────────────────────────────────────────────
+
+
+async def test_a_call_is_dialled_with_answer_and_hangup_urls(tmp_path):
+    fakes = FakeServers()
+    svc = CallService(settings(tmp_path), fakes.client())
+    res = await svc.start(body())
+    assert res["status"] == "dialing" and res["requestUuid"] == "req-123"
+    sent = json.loads(fakes.to("api.plivo.com")[0].content)
+    assert sent["answer_url"] == f"https://agent.example.ngrok.app/plivo/answer/{res['ref']}"
+    assert sent["hangup_url"].endswith(f"/plivo/hangup/{res['ref']}")
+
+
+async def test_a_rejected_anthropic_key_stops_the_call_before_dialling(tmp_path):
+    fakes = FakeServers(anthropic_status=401)
+    svc = CallService(settings(tmp_path), fakes.client())
+    res = await svc.start(body())
+    assert res["reason"] == "service_problem" and "ANTHROPIC_API_KEY" in res["error"]
+    assert not fakes.to("api.plivo.com")
+    # Checked once, then cached.
+    await svc.start(body())
+    assert len(fakes.to("api.anthropic.com")) == 1
+
+
+async def test_no_call_while_plivo_cant_reach_the_public_url(tmp_path):
+    fakes = FakeServers(tunnel_up=False)
+    svc = CallService(settings(tmp_path), fakes.client())
+    assert await svc.public_link_ok() is False
+    res = await svc.start(body())
+    assert res["reason"] == "service_problem" and "PUBLIC_BASE_URL" in res["error"]
+    assert not fakes.to("api.plivo.com")
+
+
+async def test_public_link_check_reads_our_own_ping(tmp_path):
+    svc = CallService(settings(tmp_path), FakeServers().client())
+    assert await svc.public_link_ok() is True
+    assert (
+        await CallService(
+            settings(tmp_path, public_base_url=None), FakeServers().client()
+        ).public_link_ok()
+        is None
+    )
+
+
+async def test_not_ready_without_plivo(tmp_path):
+    svc = CallService(settings(tmp_path, plivo_auth_id=None), FakeServers().client())
+    res = await svc.start(body())
+    assert res["status"] == "failed" and "PLIVO_AUTH_ID" in res["error"]
+
+
+async def test_too_many_calls_at_once_are_refused(tmp_path):
+    svc = CallService(settings(tmp_path, max_active_calls=1), FakeServers().client())
+    assert (await svc.start(body()))["status"] == "dialing"
+    assert (await svc.start(body()))["reason"] == "too_many_calls"
+
+
+async def test_results_only_go_to_allowed_urls(tmp_path):
+    svc = CallService(
+        settings(tmp_path, result_url_prefixes=("https://dnms.digitallynext.com/",)),
+        FakeServers().client(),
+    )
+    assert (await svc.start(body()))["reason"] == "result_url_not_allowed"
+
+
+async def test_a_refused_call_is_reported_to_dnms_as_failed(tmp_path):
+    fakes = FakeServers(plivo_status=402)
+    svc = CallService(settings(tmp_path), fakes.client())
+    res = await svc.start(body())
+    assert res["status"] == "failed"
+    posted = json.loads(fakes.to("dnms.test")[-1].content)
+    assert posted["status"] == "failed" and "insufficient balance" in posted["error"]
+    assert posted["token"] == "one-time-token-1234567890"
+    assert fakes.to("dnms.test")[-1].headers["authorization"] == "Bearer service-key"
+
+
+async def test_finalize_reports_once_with_transcript(tmp_path):
+    fakes = FakeServers()
+    svc = CallService(settings(tmp_path), fakes.client(), CallLog(tmp_path))
+    session = CallSession(request=request())
+    session.connected = True
+    session.connected_at = 1.0
+    session.ended_at = 43.0
+    session.outcome = "converted"
+    session.summary = "They will order tonight."
+    session.transcript = [("Agent", "Hello Rahul"), ("Rahul", "Hi")]
+    await svc.finalize(session, "completed")
+    await svc.finalize(session, "completed")
+    posted = [json.loads(r.content) for r in fakes.to("dnms.test")]
+    assert len(posted) == 1
+    assert posted[0]["outcome"] == "converted" and posted[0]["durationSec"] == 42
+    assert posted[0]["transcript"] == "[Agent] Hello Rahul\n[Rahul] Hi"
+    assert (tmp_path / "calls.jsonl").read_text(encoding="utf-8").count("\n") == 1
+
+
+async def test_dry_run_pretends_a_call_and_reports_it(tmp_path, monkeypatch):
+    fakes = FakeServers()
+    svc = CallService(settings(tmp_path, plivo_auth_id=None, dry_run=True), fakes.client())
+    res = await svc.start(body())
+    assert res["dryRun"] is True
+    # Run the pretend call now, without its pauses (start() also scheduled one in the background).
+    monkeypatch.setattr(calls.asyncio, "sleep", AsyncMock())
+    await svc._simulate(svc.registry.get(res["ref"]))
+    statuses = [json.loads(r.content)["status"] for r in fakes.to("dnms.test")]
+    assert statuses == ["in_progress", "completed"]
+    assert not fakes.to("api.plivo.com")
+
+
+def test_calls_endpoint_needs_the_service_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(calls, "_service", CallService(settings(tmp_path), FakeServers().client()))
+    app = FastAPI()
+    app.include_router(calls.router)
+    client = TestClient(app)
+    payload = body().model_dump()
+    assert client.post("/calls", json=payload).status_code == 401
+    assert (
+        client.post("/calls", json=payload, headers={"Authorization": "Bearer nope"}).status_code
+        == 401
+    )
+    ok = client.post("/calls", json=payload, headers={"Authorization": "Bearer service-key"})
+    assert ok.status_code == 200 and ok.json()["status"] == "dialing"
+    assert (
+        client.post(
+            "/calls",
+            json={**payload, "to": "98765"},
+            headers={"Authorization": "Bearer service-key"},
+        ).status_code
+        == 422
+    )
+
+
+def test_health_says_what_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        calls,
+        "_service",
+        CallService(settings(tmp_path, plivo_auth_token=None), FakeServers().client()),
+    )
+    app = FastAPI()
+    app.include_router(calls.router)
+    data = TestClient(app).get("/health").json()
+    assert data["plivo"] is False and "PLIVO_AUTH_TOKEN" in data["missing"]
+
+
+def test_hangup_before_connecting_reports_no_answer(tmp_path, monkeypatch):
+    fakes = FakeServers()
+    svc = CallService(settings(tmp_path), fakes.client())
+    monkeypatch.setattr(calls, "_service", svc)
+    session = CallSession(request=request())
+    svc.registry.add(session)
+    app = FastAPI()
+    app.include_router(calls.router)
+    url = f"https://agent.example.ngrok.app/plivo/hangup/{session.ref}"
+    form = {"CallStatus": "no-answer", "CallUUID": "c-1"}
+    res = TestClient(app).post(
+        f"/plivo/hangup/{session.ref}", data=form, headers=signed_headers("plivo-token", url, form)
+    )
+    assert res.status_code == 200
+    assert json.loads(fakes.to("dnms.test")[-1].content)["status"] == "no_answer"
+
+
+# ── Tools and transcript ─────────────────────────────────────────────────
+
+
+def params(session: CallSession, **arguments):
+    return SimpleNamespace(
+        app_resources=CallResources(session=session),
+        arguments=arguments,
+        result_callback=AsyncMock(),
+        llm=SimpleNamespace(push_frame=AsyncMock()),
+    )
+
+
+async def test_save_message_keeps_every_part():
+    session = CallSession(request=request())
+    await save_message(params(session, message="Send the price list"))
+    await save_message(params(session, message="on WhatsApp"))
+    assert session.message == "Send the price list\non WhatsApp"
+
+
+async def test_end_call_records_the_outcome_and_ends_the_pipeline():
+    session = CallSession(request=request())
+    p = params(session, outcome="converted", summary="Will order tonight.")
+    await end_call(p)
+    assert session.outcome == "converted" and session.summary == "Will order tonight."
+    assert isinstance(p.llm.push_frame.call_args.args[0], EndWorkerFrame)
+
+
+async def test_end_call_drops_an_outcome_dnms_did_not_offer():
+    session = CallSession(request=request())
+    await end_call(params(session, outcome="made_up", summary="x"))
+    assert session.outcome is None
+
+
+def test_tools_follow_the_request():
+    names = [t.name for t in build_tools(("converted", "voicemail"), True)]
+    assert names == ["save_message", "end_call"]
+    only_end = build_tools(("converted", "voicemail"), False)
+    assert [t.name for t in only_end] == ["end_call"]
+    assert only_end[0].properties["outcome"]["enum"] == ["converted", "voicemail"]
+
+
+def test_build_transcript_tags_each_speaker_and_skips_instructions():
+    lines = build_transcript(
+        [
+            {"role": "developer", "content": "Start the call"},
+            {"role": "assistant", "content": "Hello Rahul"},
+            {"role": "user", "content": "Hi"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"function": {"name": "end_call", "arguments": '{"outcome":"converted"}'}}
+                ],
+            },
+        ],
+        "Rahul",
+    )
+    assert lines == [
+        ("Agent", "Hello Rahul"),
+        ("Rahul", "Hi"),
+        ("tool: end_call", '{"outcome":"converted"}'),
+    ]
+
+
+@pytest.mark.parametrize("missing", ["to", "instruction", "outcomes"])
+def test_start_call_needs_its_fields(missing):
+    data = body().model_dump()
+    data.pop(missing)
+    with pytest.raises(ValueError):
+        StartCall(**data)
