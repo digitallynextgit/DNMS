@@ -188,19 +188,48 @@ export function PlaceCallDialog({
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <Field
-            label="Phone"
-            htmlFor="pc-phone"
-            error={phone.trim() && !to ? "Not a valid number" : null}
-          >
-            <Input
-              id="pc-phone"
-              inputMode="tel"
-              placeholder="98765 43210"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-            />
-          </Field>
+          {mode === "TEST" ? (
+            // A test call can only ring the test numbers, so pick one of them.
+            <Field
+              label="Phone"
+              hint={
+                data.settings.testNumbers.length === 0
+                  ? "No test numbers yet: add yours in Settings."
+                  : "Test calls ring only these numbers (Settings)."
+              }
+            >
+              <Select
+                value={to && data.settings.testNumbers.includes(to) ? to : ""}
+                onValueChange={setPhone}
+                disabled={data.settings.testNumbers.length === 0}
+              >
+                <SelectTrigger aria-label="Test number">
+                  <SelectValue placeholder="Pick a test number" />
+                </SelectTrigger>
+                <SelectContent>
+                  {data.settings.testNumbers.map((n) => (
+                    <SelectItem key={n} value={n}>
+                      <span className="font-mono">{formatPhone(n)}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : (
+            <Field
+              label="Phone"
+              htmlFor="pc-phone"
+              error={phone.trim() && !to ? "Not a valid number" : null}
+            >
+              <Input
+                id="pc-phone"
+                inputMode="tel"
+                placeholder="98765 43210"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </Field>
+          )}
         </div>
       )}
 
