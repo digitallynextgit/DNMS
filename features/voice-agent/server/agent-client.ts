@@ -56,6 +56,7 @@ export async function serviceStatus(): Promise<VoiceServiceStatus> {
     dryRun: false,
     callerNumber: null,
     agentUrl: url,
+    // Narrowed below once the service says which public link Plivo uses.
     local: !!url && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(url),
     publicUrl: null,
     publicUrlOk: null,
@@ -78,6 +79,9 @@ export async function serviceStatus(): Promise<VoiceServiceStatus> {
     status.callerNumber = typeof body.fromNumber === "string" ? body.fromNumber : null
     status.publicUrl = typeof body.publicUrl === "string" ? body.publicUrl : null
     status.publicUrlOk = typeof body.publicUrlOk === "boolean" ? body.publicUrlOk : null
+    // On the VPS the service is on 127.0.0.1 too, but Plivo reaches it through the site's own
+    // domain; "local" (your PC) means an ngrok link, or none yet.
+    status.local = status.local && (!status.publicUrl || /ngrok/i.test(status.publicUrl))
     if (!res.ok) status.error = `The service answered HTTP ${res.status}`
     else if (problems.length) status.error = problems.join("; ")
   } catch (e) {
