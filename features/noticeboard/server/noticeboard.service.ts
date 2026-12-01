@@ -17,7 +17,6 @@ import {
 import { generateAlbumSlug, resolveAlbumId } from "./album-slug"
 import { isImportActive } from "../lib/gallery-import"
 import { VISIBLE_EMPLOYEE_FILTER } from "@/server/selects"
-import { requireTenantId } from "@/server/tenant-context"
 import type { Session } from "next-auth"
 
 const AUTHOR = { select: { id: true, firstName: true, lastName: true, profilePhoto: true } }
@@ -379,7 +378,13 @@ export async function deleteAlbum(ref: string, session: Session): Promise<Action
   return runAction(async () => {
     const id = await resolveAlbumId(ref)
     if (!id) return fail("Album not found", undefined, 404)
-    const album = await db.photoAlbum.findUnique({ where: { id }, select: { title: true } })
+    // tenantId from the row the tenant guard just scoped: the raw SQL below skips the guard, and
+    // the async tenant context is not always there in a route handler (only the guard's header
+    // fallback is), which made every delete fail with "No tenant context".
+    const album = await db.photoAlbum.findUnique({
+      where: { id },
+      select: { title: true, tenantId: true },
+    })
     if (!album) return fail("Album not found", undefined, 404)
 
     // A Drive import still filling the album must claim nothing more (its rows go with the album).
@@ -392,7 +397,7 @@ export async function deleteAlbum(ref: string, session: Session): Promise<Action
     // orphaned objects, never rows pointing at missing files. The album row is locked meanwhile,
     // so a photo an import is adding right now either lands before the list is read or fails on
     // the deleted album and removes its own files.
-    const tenantId = requireTenantId()
+    const tenantId = album.tenantId
     const photos = await db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM photo_albums
