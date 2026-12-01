@@ -1834,6 +1834,9 @@ model Project {
   shortName                 String?       @map("short_name")
   /// Codes from PROJECT_SERVICES (features/projects/lib/project-services.ts). Owners: serviceOwners.
   services                  String[]      @default([]) @map("services")
+  /// Services switched off on the project's Services card. Always a subset of `services`; a service
+  /// not listed here is active.
+  inactiveServices          String[]      @default([]) @map("inactive_services")
   // URL slug from the name at creation; null on old rows (reads fall back to id). Never regenerated on
   // rename, so shared links keep working.
   slug                      String?       @map("slug")

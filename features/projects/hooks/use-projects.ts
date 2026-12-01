@@ -26,6 +26,8 @@ export interface ProjectListItem {
   shortName: string | null
   /** Service codes (PROJECT_SERVICES). */
   services: string[]
+  /** The services switched off (a subset of `services`); the rest are active. */
+  inactiveServices?: string[]
   /** Who owns each service; a service with no row has no owner yet. */
   serviceOwners: ServiceOwner[]
   /** URL identifier. Null on rows created before slugs existed - fall back to id. */
@@ -1110,6 +1112,23 @@ export function useSetProjectServices(projectId: string) {
         }),
       invalidate: [["project"], ["projects"], ["project-sheets", projectId]],
       success: "Services updated",
+    }),
+  )
+}
+
+/** Switch one of a project's services on or off; sends the full list of switched-off services. */
+export function useSetInactiveServices(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation(
+    mutationWithToast(qc, {
+      mutationFn: (vars: { inactiveServices: string[]; name: string; active: boolean }) =>
+        apiFetch(`/api/projects/${projectId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ inactiveServices: vars.inactiveServices }),
+        }),
+      invalidate: [["project"], ["projects"]],
+      success: (_d, vars) => `${vars.name} marked ${vars.active ? "active" : "inactive"}`,
     }),
   )
 }

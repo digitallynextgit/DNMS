@@ -90,7 +90,8 @@ export const GET = withProjectAccess(
   },
 )
 
-// PATCH /api/projects/[id] - update a project (name, status, priority, phase, client, dates, budget, archive)
+// PATCH /api/projects/[id] - update a project (name, status, priority, phase, client, dates, budget, archive,
+// services and which of them are switched off: inactiveServices)
 // and its Account Managers: accountManagerId (alias ownerId; admins only) and secondaryAccountManagerId
 // (the primary or an admin; null clears).
 export const PATCH = withProjectManager(
@@ -110,7 +111,7 @@ export const PATCH = withProjectManager(
       } = body
       const current = await db.project.findUnique({
         where: { id: ctx.params.id },
-        select: PROJECT_LEADS_SELECT,
+        select: { ...PROJECT_LEADS_SELECT, services: true, inactiveServices: true },
       })
       if (!current) return NextResponse.json({ error: "Project not found" }, { status: 404 })
       // Its Account Managers (lib/project-leads.ts): checked before anything else is touched.
@@ -150,12 +151,33 @@ export const PATCH = withProjectManager(
       }
       const services = body.services === undefined ? undefined : normaliseServices(body.services)
 
+      // Switched-off services: always a subset of the services the project ends up with, so a
+      // removed service drops out (and comes back active if it is added again).
+      if (body.inactiveServices !== undefined && !Array.isArray(body.inactiveServices)) {
+        return NextResponse.json(
+          { error: "inactiveServices must be a list of service codes" },
+          { status: 422 },
+        )
+      }
+      const finalServices: readonly string[] = services ?? current.services
+      const inactiveServices =
+        body.inactiveServices !== undefined || services !== undefined
+          ? [
+              ...new Set(
+                ((body.inactiveServices ?? current.inactiveServices) as unknown[]).filter(
+                  (c): c is string => typeof c === "string" && finalServices.includes(c),
+                ),
+              ),
+            ]
+          : undefined
+
       const project = await db.project.update({
         where: { id: ctx.params.id },
         data: {
           ...(name !== undefined && { name }),
           ...(shortName !== undefined && { shortName }),
           ...(services !== undefined && { services }),
+          ...(inactiveServices !== undefined && { inactiveServices }),
           ...(description !== undefined && { description }),
           ...(status !== undefined && { status }),
           ...(priority !== undefined && { priority }),
@@ -203,6 +225,8 @@ export const PATCH = withProjectManager(
           name,
           shortName,
           services,
+          // Logged only when the caller changed it, not when a service removal pruned it.
+          inactiveServices: body.inactiveServices === undefined ? undefined : inactiveServices,
           description,
           status,
           priority,

@@ -24,9 +24,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import {
   useCreateServiceCalendar,
   useProjectMembers,
+  useSetInactiveServices,
   useSetProjectServices,
   useSetServiceOwner,
 } from "../hooks/use-projects"
@@ -229,13 +231,15 @@ function ServiceCalendarMenu({
 }
 
 /**
- * One tile per service: who owns it and its calendar, by month. Managers pick owners from the
- * people on the project, add or remove services, and can start a calendar a service is missing.
+ * One tile per service: who owns it and its calendar, by month, and whether it is active. Managers
+ * pick owners from the people on the project, add or remove services, switch them on or off, and
+ * can start a calendar a service is missing.
  */
 export function ProjectServicesPanel({
   projectId,
   projectPath,
   services,
+  inactiveServices = [],
   owners,
   canManage,
   title,
@@ -245,6 +249,8 @@ export function ProjectServicesPanel({
   /** The project page, for "Open calendar" links, e.g. projectHref(project). */
   projectPath: string
   services: readonly string[]
+  /** The services switched off; the rest are active. */
+  inactiveServices?: readonly string[]
   owners: readonly ServiceOwner[]
   canManage: boolean
   /** Heading on the left of the toolbar ("Add a service" sits on the right). */
@@ -278,9 +284,22 @@ export function ProjectServicesPanel({
   const setOwner = useSetServiceOwner(projectId)
   const setServices = useSetProjectServices(projectId)
   const createCalendar = useCreateServiceCalendar(projectId)
+  const setInactive = useSetInactiveServices(projectId)
   const [removing, setRemoving] = useState<Service | null>(null)
 
   const save = (next: string[]) => setServices.mutate(normaliseServices(next))
+  // While a switch saves, show the list it is saving so the switch moves at once.
+  const inactive = setInactive.isPending
+    ? (setInactive.variables?.inactiveServices ?? inactiveServices)
+    : inactiveServices
+  const toggleActive = (s: Service, active: boolean) =>
+    setInactive.mutate({
+      inactiveServices: active
+        ? inactive.filter((c) => c !== s.code)
+        : [...inactive.filter((c) => c !== s.code), s.code],
+      name: s.name,
+      active,
+    })
 
   const addMenu =
     canManage && unticked.length > 0 ? (
@@ -335,14 +354,25 @@ export function ProjectServicesPanel({
             const canPickSecondary = !!owner && (canManage || owner.id === userId)
             const saving = setOwner.isPending && setOwner.variables?.service === s.code
             const editions = (calendars.data ?? []).filter((w) => w.service === s.code)
+            const active = !inactive.includes(s.code)
             return (
               <li
                 key={s.code}
-                className="group relative flex min-w-0 flex-col gap-1.5 rounded-sm border px-3 py-2.5"
+                className={cn(
+                  "group relative flex min-w-0 flex-col gap-1.5 rounded-sm border px-3 py-2.5",
+                  !active && "bg-muted/40 border-dashed",
+                )}
               >
                 <div className={cn("flex min-w-0 items-center gap-2", canManage && "pr-6")}>
                   <ServiceChip code={s.code} />
-                  <span className="truncate text-sm font-medium">{s.name}</span>
+                  <span
+                    className={cn(
+                      "truncate text-sm font-medium",
+                      !active && "text-muted-foreground line-through",
+                    )}
+                  >
+                    {s.name}
+                  </span>
                   {s.code === LEAD_SERVICE ? (
                     <span
                       className="bg-primary text-primary-foreground shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] font-semibold"
@@ -351,9 +381,36 @@ export function ProjectServicesPanel({
                       Leads all
                     </span>
                   ) : null}
+                  <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "text-[11px] font-medium",
+                        active ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground",
+                      )}
+                    >
+                      {active ? "Active" : "Inactive"}
+                    </span>
+                    <Switch
+                      checked={active}
+                      onCheckedChange={(on) => toggleActive(s, on)}
+                      // Everyone sees the state; only managers can flip it.
+                      disabled={!canManage || setInactive.isPending}
+                      aria-label={`${s.name} is active`}
+                      title={
+                        canManage
+                          ? `Mark ${s.name} as ${active ? "inactive" : "active"}`
+                          : `${s.name} is ${active ? "active" : "inactive"}`
+                      }
+                    />
+                  </span>
                 </div>
 
-                <div className="flex min-w-0 items-center justify-between gap-2">
+                <div
+                  className={cn(
+                    "flex min-w-0 items-center justify-between gap-2",
+                    !active && "opacity-60",
+                  )}
+                >
                   {canManage ? (
                     <OwnerSelect
                       value={owner}
@@ -396,7 +453,7 @@ export function ProjectServicesPanel({
                 </div>
 
                 {canPickSecondary ? (
-                  <div className="flex min-w-0 items-center gap-1.5">
+                  <div className={cn("flex min-w-0 items-center gap-1.5", !active && "opacity-60")}>
                     <span className="text-muted-foreground shrink-0 text-[11px]">Secondary</span>
                     <OwnerSelect
                       value={secondary}
@@ -412,7 +469,12 @@ export function ProjectServicesPanel({
                     />
                   </div>
                 ) : secondary ? (
-                  <div className="flex h-7 min-w-0 items-center gap-1.5">
+                  <div
+                    className={cn(
+                      "flex h-7 min-w-0 items-center gap-1.5",
+                      !active && "opacity-60",
+                    )}
+                  >
                     <span className="text-muted-foreground shrink-0 text-[11px]">Secondary</span>
                     <OwnerLabel person={secondary} />
                   </div>
@@ -573,6 +635,7 @@ export function ProjectServicesDialog({
     name: string
     shortName: string | null
     services: readonly string[]
+    inactiveServices?: readonly string[]
     serviceOwners: readonly ServiceOwner[]
   } | null
   /** The project page, e.g. projectHref(project). */
@@ -595,6 +658,7 @@ export function ProjectServicesDialog({
             projectId={project.id}
             projectPath={projectPath}
             services={project.services}
+            inactiveServices={project.inactiveServices}
             owners={project.serviceOwners}
             canManage={canManage}
           />

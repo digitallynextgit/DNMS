@@ -530,6 +530,7 @@ export default function ProjectDetailPage() {
                 projectId={projectRef}
                 projectPath={projectHref(project)}
                 services={project.services ?? []}
+                inactiveServices={project.inactiveServices ?? []}
                 owners={project.serviceOwners ?? []}
                 canManage={canManage}
               />
