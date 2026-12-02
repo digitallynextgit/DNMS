@@ -59,10 +59,10 @@ type ColKey = "srNo" | "channel" | "metric" | "previous" | "current" | "change" 
 
 const COLUMNS: { key: ColKey; label: string; className?: string; fixed?: boolean }[] = [
   { key: "srNo", label: "Sr. no", className: "w-14" },
-  { key: "channel", label: "Channel", className: "w-36" },
+  { key: "channel", label: "Channel", className: "w-32" },
   { key: "metric", label: "Metric", className: "min-w-48", fixed: true },
-  { key: "previous", label: "Previous week", className: "w-44" },
-  { key: "current", label: "Current week", className: "w-44" },
+  { key: "previous", label: "Previous week", className: "min-w-60" },
+  { key: "current", label: "Current week", className: "min-w-60" },
   { key: "change", label: "Change", className: "w-24 text-right" },
   { key: "how", label: "How to calculate", className: "min-w-56" },
   { key: "healthy", label: "Healthy range", className: "w-44" },
@@ -132,7 +132,7 @@ function NumberBox({
   const left = part.unit === "₹"
   const right = part.unit !== "" && !left
   return (
-    <div className="relative min-w-0 flex-1">
+    <div className="relative w-28 shrink-0">
       {left && (
         <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs">
           {part.unit}
@@ -584,7 +584,7 @@ export function GrowthReviewTab({ projectId }: { projectId: string }) {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[56rem] text-left text-sm">
+            <table className="w-full min-w-[64rem] text-left text-sm">
               <thead>
                 <tr className="text-muted-foreground bg-muted/40 border-b text-[11px] tracking-wide uppercase">
                   {cols.map((c) => (
