@@ -36,7 +36,8 @@ import {
   type EntryRuleInput,
 } from "./targets"
 import { targetsQuerySchema } from "../schemas/targets.schema"
-import type { TargetGoal, TargetPart, TargetProject } from "../types"
+import { digestSummary, istMinutes, splitDigest } from "./targets-digest"
+import type { TargetGoal, TargetPart, TargetProject, TargetsResponse, ViewerRole } from "../types"
 
 const ME = "me"
 
@@ -528,5 +529,83 @@ describe("date range", () => {
     expect(ok({ month: "2026-12", from: "2026-12-02", to: "2026-11-26" })).toBe(false)
     expect(ok({ month: "2026-12", from: "2026-02-31", to: "2026-03-01" })).toBe(false)
     expect(ok({ month: "2026-12", from: "2020-01-01", to: "2026-12-02" })).toBe(false)
+  })
+})
+
+describe("8 PM digest", () => {
+  const response = (projects: TargetProject[]): TargetsResponse => ({
+    month: "2026-12",
+    today: "2026-12-02",
+    range: { from: "2026-12-02", to: "2026-12-02" },
+    entryDays: { from: "2026-12-01", to: "2026-12-02" },
+    scopes: ["all"],
+    defaultScope: "all",
+    projects,
+  })
+  const holders = (entries: Record<string, Record<string, ViewerRole>>) =>
+    new Map(Object.entries(entries).map(([id, h]) => [id, new Map(Object.entries(h))]))
+
+  it("reads India time", () => {
+    expect(istMinutes(new Date("2026-12-02T14:30:00Z"))).toBe(20 * 60)
+    expect(istMinutes(new Date("2026-12-02T14:29:00Z"))).toBe(20 * 60 - 1)
+    expect(istMinutes(new Date("2026-12-02T18:45:00Z"))).toBe(15)
+  })
+
+  it("gives each holder only their own parts, project by project", () => {
+    const data = response([
+      projectOf("happy-ganga", false, [
+        goalOf("sales", [
+          part({ id: "smo", service: "SMO", title: "SMO" }),
+          part({ id: "seo", service: "SEO", title: "Organic: SEO | AEO | GEO" }),
+        ]),
+      ]),
+      projectOf("skelmet", false, [goalOf("orders", [part({ id: "sk-smo", service: "SMO" })])]),
+    ])
+    const out = splitDigest(
+      data,
+      holders({
+        smo: { arghadeep: "PRIMARY" },
+        seo: { prashant: "PRIMARY", arghadeep: "SECONDARY" },
+        "sk-smo": { arghadeep: "PRIMARY" },
+      }),
+    )
+    expect([...out.keys()].sort()).toEqual(["arghadeep", "prashant"])
+    const a = out.get("arghadeep")!
+    expect(a.projects.map((p) => p.id)).toEqual(["happy-ganga", "skelmet"])
+    expect(a.projects[0]!.lines.map((l) => [l.partId, l.role, l.partName])).toEqual([
+      ["smo", "PRIMARY", "SMO"],
+      ["seo", "SECONDARY", "Organic"],
+    ])
+    expect(out.get("prashant")!.projects.map((p) => p.lines.length)).toEqual([1])
+  })
+
+  it("says where each line stands and what each day still needs", () => {
+    const data = response([
+      projectOf("p", false, [
+        goalOf("g", [
+          // 50 of 100 with 40 expected by today: on track; 50 left over the 29 days after the 2nd.
+          part({ id: "ok" }),
+          part({ id: "late", actualValue: 10, paceValue: 40, missingToday: true }),
+          part({ id: "hit", actualValue: 120, progress: 100 }),
+        ]),
+      ]),
+    ])
+    const d = splitDigest(
+      data,
+      holders({ ok: { me: "PRIMARY" }, late: { me: "PRIMARY" }, hit: { me: "PRIMARY" } }),
+    ).get("me")!
+    const [ok, late, hit] = d.projects[0]!.lines
+    expect([ok!.status, ok!.left, ok!.daysLeft, ok!.perDay]).toEqual(["on-track", 50, 29, 2])
+    expect([late!.status, late!.behindBy, late!.missingToday]).toEqual(["behind", 30, true])
+    expect([hit!.status, hit!.left, hit!.perDay]).toEqual(["done", 0, null])
+    expect(d.counts).toEqual({ lines: 3, onTrack: 1, behind: 1, done: 1, missingToday: 1 })
+    expect(digestSummary(d)).toBe(
+      "3 targets on 1 project: 1 on track, 1 behind, 1 done. 1 has no number for today.",
+    )
+  })
+
+  it("sends nothing to someone holding no part", () => {
+    const data = response([projectOf("p", false, [goalOf("g", [part({ id: "x" })])])])
+    expect(splitDigest(data, holders({ x: {} })).size).toBe(0)
   })
 })

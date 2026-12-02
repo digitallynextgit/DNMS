@@ -61,6 +61,7 @@ import type {
   TargetResult,
   TargetsResponse,
   TargetsSummary,
+  ViewerRole,
 } from "../types"
 
 // The Targets popup: each project's monthly targets with their service parts, worked out with the
@@ -395,6 +396,22 @@ interface Ctx {
   range: DayRange
   /** Other months' numbers for the range, by seriesPartKey (loadSeriesRange). */
   seriesRange: ReadonlyMap<string, number>
+  /** Filled for the daily digest: part id -> everyone it is "mine" for, with their role. */
+  holders?: Map<string, Map<string, ViewerRole>>
+}
+
+/** Everyone a part is "mine" for: its owner, and its service's primary and secondary owners. */
+function holdersOf(
+  part: { ownerId: string | null; service: string | null },
+  owners: ServiceOwnerRow | null | undefined,
+): Map<string, ViewerRole> {
+  const out = new Map<string, ViewerRole>()
+  for (const id of [part.ownerId, owners?.employeeId, owners?.secondaryEmployeeId]) {
+    if (!id || out.has(id)) continue
+    const role = viewerRole(id, part, owners)
+    if (role) out.set(id, role)
+  }
+  return out
 }
 
 function toPart(
@@ -428,7 +445,9 @@ function toPart(
         enteredByName: r.enteredByName,
         createdAt: r.createdAt,
       }))
-  const role = viewerRole(ctx.v.id, node, node.service ? project.owners.get(node.service) : null)
+  const serviceOwners = node.service ? project.owners.get(node.service) : null
+  const role = viewerRole(ctx.v.id, node, serviceOwners)
+  ctx.holders?.set(node.id, holdersOf(node, serviceOwners))
   const self = node.id === main.id
   const seriesId = node.seriesId ?? main.seriesId
   const otherMonths = seriesId
@@ -568,7 +587,32 @@ export async function getTargets(
   month?: string | null,
   range?: DayRange | null,
 ): Promise<TargetsResponse> {
-  const v = viewerOf(session)
+  return loadTargets(viewerOf(session), month, range)
+}
+
+/** Sees every project, as the All tab does; nobody's own parts. */
+const EVERYONE: Viewer = { id: "", managesAll: false, readsAll: true, seesAll: true }
+
+/**
+ * This month's targets on every project, as the All tab shows them, plus who holds each part (its
+ * owner and its service's owners): what the 8 PM digest splits into one mail per person. Today
+ * only, so `rangeValue` is today's number.
+ */
+export async function getTargetsForDigest(): Promise<{
+  data: TargetsResponse
+  holders: Map<string, Map<string, ViewerRole>>
+}> {
+  const holders = new Map<string, Map<string, ViewerRole>>()
+  const data = await loadTargets(EVERYONE, null, null, holders)
+  return { data, holders }
+}
+
+async function loadTargets(
+  v: Viewer,
+  month?: string | null,
+  range?: DayRange | null,
+  holders?: Map<string, Map<string, ViewerRole>>,
+): Promise<TargetsResponse> {
   const period = monthPeriod(month) ?? planMonthPeriod()
   const monthKey = periodKey(period.start)
   const day = indiaToday()
@@ -636,6 +680,7 @@ export async function getTargets(
     currentMonth: periodKey(planMonthPeriod().start),
     range: days,
     seriesRange,
+    holders,
   }
   for (const p of live) {
     const own = byProject.get(p.id)!

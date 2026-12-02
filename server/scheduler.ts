@@ -98,6 +98,10 @@ const globalForScheduler = globalThis as unknown as {
   shopifyRunning?: boolean
   galleryImportTimer?: NodeJS.Timeout
   galleryImportRunning?: boolean
+  targetsDigestTimer?: NodeJS.Timeout
+  targetsDigestRunning?: boolean
+  /** The India day this process last saw the digest done (sent here or claimed elsewhere). */
+  targetsDigestDay?: string
 }
 
 export function startTaskReminderScheduler(): void {
@@ -739,5 +743,57 @@ async function galleryImportTick(): Promise<void> {
     console.error("[scheduler] gallery import failed:", err)
   } finally {
     globalForScheduler.galleryImportRunning = false
+  }
+}
+
+/**
+ * The 8 PM targets digest: each person holding a target part gets their own parts by mail and in
+ * the app. Checked every minute so it goes out at 8 PM, not up to an hour later; the day is claimed
+ * in digest_runs, and remembered here so later ticks don't touch the database. Production only: a
+ * dev machine shares the database and could take the claim.
+ */
+const TARGETS_DIGEST_INTERVAL_MS = 60_000
+const TARGETS_DIGEST_FIRST_RUN_DELAY_MS = 60_000
+
+export function startTargetsDigestScheduler(): void {
+  if (globalForScheduler.targetsDigestTimer) return
+  if (process.env.DISABLE_INLINE_SCHEDULER === "1") {
+    console.log("[scheduler] targets digest disabled (DISABLE_INLINE_SCHEDULER=1)")
+    return
+  }
+  if (process.env.NODE_ENV !== "production") return
+
+  const timer = setInterval(targetsDigestTick, TARGETS_DIGEST_INTERVAL_MS)
+  timer.unref?.()
+  globalForScheduler.targetsDigestTimer = timer
+
+  const first = setTimeout(targetsDigestTick, TARGETS_DIGEST_FIRST_RUN_DELAY_MS)
+  first.unref?.()
+
+  console.log("[scheduler] targets digest started (daily at 20:00 IST)")
+}
+
+async function targetsDigestTick(): Promise<void> {
+  if (globalForScheduler.targetsDigestRunning) return
+  const now = new Date()
+  const { DIGEST_MINUTE_IST, istMinutes } = await import("@/features/targets/lib/targets-digest")
+  if (istMinutes(now) < DIGEST_MINUTE_IST) return
+  const { indiaToday } = await import("@/lib/dates")
+  const day = indiaToday(now)
+  if (globalForScheduler.targetsDigestDay === day) return
+
+  globalForScheduler.targetsDigestRunning = true
+  try {
+    const summary = await forEachTenant("targets-digest", async () => {
+      const { runTargetsDigest } = await import("@/features/targets/server/targets-digest.service")
+      const r = await runTargetsDigest(now)
+      if (!r.skipped) console.log(`[scheduler] targets digest: ${r.sent} recipient(s)`)
+    })
+    // A tenant that failed before its claim gets another go next minute.
+    if (summary.failed === 0) globalForScheduler.targetsDigestDay = day
+  } catch (err) {
+    console.error("[scheduler] targets digest failed:", err)
+  } finally {
+    globalForScheduler.targetsDigestRunning = false
   }
 }
