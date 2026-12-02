@@ -315,6 +315,120 @@ export function defaultEntryDay(
   return today >= days.from && today <= days.to ? today : days.to
 }
 
+/** A span of days, yyyy-MM-dd, both ends included. */
+export interface DayRange {
+  from: string
+  to: string
+}
+
+/** The longest range the popup will add up (about three years). */
+export const MAX_RANGE_DAYS = 1100
+
+/** "2026-12-01" + -1 -> "2026-11-30". */
+export function shiftDay(day: string, by: number): string {
+  const d = new Date(`${day}T00:00:00.000Z`)
+  d.setUTCDate(d.getUTCDate() + by)
+  return d.toISOString().slice(0, 10)
+}
+
+export type RangePresetKey = "today" | "yesterday" | "last7" | "last30" | "month" | "lastMonth"
+
+/** The quick picks beside the range calendar, in the order they read. */
+export const RANGE_PRESETS: readonly { key: RangePresetKey; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "yesterday", label: "Yesterday" },
+  { key: "last7", label: "Last 7 days" },
+  { key: "last30", label: "Last 30 days" },
+  { key: "month", label: "This month" },
+  { key: "lastMonth", label: "Last month" },
+]
+
+/** A quick pick's days, counted back from today (India). Never past today. */
+export function presetRange(key: RangePresetKey, today: string): DayRange {
+  switch (key) {
+    case "today":
+      return { from: today, to: today }
+    case "yesterday": {
+      const y = shiftDay(today, -1)
+      return { from: y, to: y }
+    }
+    case "last7":
+      return { from: shiftDay(today, -6), to: today }
+    case "last30":
+      return { from: shiftDay(today, -29), to: today }
+    case "month":
+      return { from: `${monthOf(today)}-01`, to: today }
+    case "lastMonth": {
+      const m = shiftMonthKey(monthOf(today), -1)
+      return { from: `${m}-01`, to: lastDayOf(m) }
+    }
+  }
+}
+
+/** A whole month as a range, cut at today while it is running: what the month arrows show. */
+export function wholeMonthRange(month: string, today: string): DayRange {
+  const from = `${month}-01`
+  const last = lastDayOf(month)
+  return { from, to: today >= from && today < last ? today : last }
+}
+
+const MONTH_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+]
+
+/** "2026-11-26" -> "26 Nov"; the year is added when it isn't `year`. */
+function shortDay(day: string, year: string): string {
+  const [y, m, d] = day.split("-")
+  const label = `${Number(d)} ${MONTH_SHORT[Number(m) - 1] ?? ""}`
+  return y === year ? label : `${label} ${y}`
+}
+
+/** What the range column is headed: "Today", "Yesterday", "26 Nov" or "26 Nov - 2 Dec". */
+export function rangeLabel(range: DayRange, today: string): string {
+  if (range.from === range.to) {
+    if (range.from === today) return "Today"
+    if (range.from === shiftDay(today, -1)) return "Yesterday"
+  }
+  const year = today.slice(0, 4)
+  const from = shortDay(range.from, year)
+  return range.from === range.to ? from : `${from} - ${shortDay(range.to, year)}`
+}
+
+/** Everything entered for the days in a range. */
+export function sumBetween(
+  results: readonly { recordedFor: string; value: number }[],
+  range: DayRange,
+): number {
+  return results.reduce(
+    (s, r) => (r.recordedFor >= range.from && r.recordedFor <= range.to ? s + r.value : s),
+    0,
+  )
+}
+
+/**
+ * Matches a part with the same part in another month's edition of a repeating target, so a range
+ * that crosses a month end adds both months' numbers. A goal that isn't split takes everything in its
+ * series; a service part, that service; any other part, its title.
+ */
+export function seriesPartKey(
+  seriesId: string,
+  part: { self: boolean; service: string | null; title: string },
+): string {
+  if (part.self) return `${seriesId}|*`
+  return part.service ? `${seriesId}|s:${part.service}` : `${seriesId}|t:${part.title}`
+}
+
 /** A typed number the result route will take: 0 or more, finite, under its cap. */
 export function parseEntry(raw: string): number | null {
   const s = raw.trim()

@@ -55,6 +55,11 @@ export interface TargetPart {
   actualSource: GoalActualSource
   /** Entered for today (India). */
   todayValue: number
+  /**
+   * Entered for the days in the response's range. A repeating target also counts its other months'
+   * editions for days outside this month.
+   */
+  rangeValue: number
   /** yyyy-MM-dd of the newest number. */
   lastResultOn: string | null
   /** ISO: when the newest number was typed in. */
@@ -88,6 +93,8 @@ export interface TargetGoal {
   targetDate: string | null
   /** Everything entered for today across its parts. */
   todayValue: number
+  /** Everything entered for the range across its parts. */
+  rangeValue: number
   /** Split by service. False: the goal takes its numbers itself. */
   split: boolean
   /** The month closed more than a week ago: only managers can still add numbers. */
@@ -109,12 +116,14 @@ export interface TargetProject {
   goals: TargetGoal[]
 }
 
-/** GET /api/goals/targets?month=YYYY-MM */
+/** GET /api/goals/targets?month=YYYY-MM&from=yyyy-MM-dd&to=yyyy-MM-dd */
 export interface TargetsResponse {
   /** "2026-12" */
   month: string
   /** Today in India, yyyy-MM-dd. */
   today: string
+  /** The days rangeValue adds up, yyyy-MM-dd, both ends included. Today when none was asked for. */
+  range: { from: string; to: string }
   /** The days a number can be entered for in this month. Null before the month starts. */
   entryDays: { from: string; to: string } | null
   scopes: TargetScope[]

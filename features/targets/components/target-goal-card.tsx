@@ -32,6 +32,18 @@ export interface EntryState {
   onDraft: (goalId: string, value: string) => void
 }
 
+/** The days the range column adds up, as the popup's picker has them. */
+export interface RangeView {
+  /** The column's heading: "Today", "Last 7 days", "26 Nov - 2 Dec". */
+  label: string
+  /** The days themselves, for a tooltip when the label is a quick pick's name. */
+  title: string
+  /** Just today: the column keeps its "Not yet" prompts. */
+  isToday: boolean
+  /** A new range is loading; the numbers on screen are the last range's. */
+  stale: boolean
+}
+
 /** A part's name: its service, or its own title; the goal itself when it isn't split. */
 function partName(part: TargetPart): string {
   if (part.self) return "Whole goal"
@@ -131,6 +143,20 @@ function TodayCell({ part, today }: { part: TargetPart; today: string }) {
     )
   }
   return <span className="text-muted-foreground">-</span>
+}
+
+/** What was entered over the picked days; Meta-read parts count the project's purchases. */
+function RangeCell({ part }: { part: TargetPart }) {
+  return (
+    <span className="tabular-nums">
+      <span className={part.rangeValue > 0 ? "font-semibold" : "text-muted-foreground"}>
+        {fmtNumber(part.rangeValue)}
+      </span>
+      {part.actualSource === "META_PURCHASES" && (
+        <span className="text-muted-foreground block text-[10px]">Meta</span>
+      )}
+    </span>
+  )
 }
 
 function lastUpdate(part: TargetPart): string {
@@ -306,7 +332,7 @@ export function TargetGoalCard({
   goal,
   amName,
   showOwner,
-  showToday,
+  range,
   today,
   entry,
   onWhy,
@@ -315,8 +341,8 @@ export function TargetGoalCard({
   /** The primary Account Manager, who answers for parts with no owner. */
   amName: string | null
   showOwner: boolean
-  /** The month on screen holds today, so the Today column means something. */
-  showToday: boolean
+  /** The days the range column adds up. */
+  range: RangeView
   today: string
   /** Set while updating a day. */
   entry: EntryState | null
@@ -330,8 +356,8 @@ export function TargetGoalCard({
       else next.add(id)
       return next
     })
-  const dayColumn = entry !== null || showToday
-  const columns = 7 + (showOwner ? 1 : 0) + (dayColumn ? 1 : 0)
+  const columns = 8 + (showOwner ? 1 : 0)
+  const rangeTitle = range.label === range.title ? undefined : range.title
   const th = "px-3 py-2 font-medium"
 
   return (
@@ -351,14 +377,12 @@ export function TargetGoalCard({
                 </>
               )}
             </span>
-            {showToday && (
-              <span>
-                Today{" "}
-                <span className="text-foreground font-semibold tabular-nums">
-                  {fmtNumber(goal.todayValue)}
-                </span>
+            <span title={rangeTitle} className={cn(range.stale && "opacity-50")}>
+              {range.label}{" "}
+              <span className="text-foreground font-semibold tabular-nums">
+                {fmtNumber(goal.rangeValue)}
               </span>
-            )}
+            </span>
             {goal.verdict && (
               <VerdictChip
                 verdict={goal.verdict}
@@ -398,11 +422,13 @@ export function TargetGoalCard({
                   Add for {fmtDate(entry.day).replace(/ \d{4}$/, "")}
                 </th>
               ) : (
-                showToday && (
-                  <th scope="col" className={cn(th, "text-right")}>
-                    Today
-                  </th>
-                )
+                <th
+                  scope="col"
+                  className={cn(th, "text-right whitespace-nowrap")}
+                  title={rangeTitle}
+                >
+                  {range.label}
+                </th>
               )}
               <th scope="col" className={cn(th, "hidden @md:table-cell")}>
                 Progress
@@ -478,11 +504,16 @@ export function TargetGoalCard({
                         />
                       </td>
                     ) : (
-                      showToday && (
-                        <td className="px-3 py-2 text-right">
+                      <td
+                        className={cn("px-3 py-2 text-right", range.stale && "opacity-50")}
+                        aria-busy={range.stale || undefined}
+                      >
+                        {range.isToday ? (
                           <TodayCell part={part} today={today} />
-                        </td>
-                      )
+                        ) : (
+                          <RangeCell part={part} />
+                        )}
+                      </td>
                     )}
                     <td className="hidden px-3 py-2 @md:table-cell">
                       <PartBar part={part} />

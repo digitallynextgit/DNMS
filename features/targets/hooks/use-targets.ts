@@ -1,15 +1,26 @@
 "use client"
 
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 
 import { apiFetch } from "@/lib/api-fetch"
-import { sumOn } from "../lib/targets"
+import { sumOn, type DayRange } from "../lib/targets"
 import type { TargetsResponse, TargetsSummary } from "../types"
 
 export const targetsKeys = {
   all: ["targets"] as const,
   summary: ["targets", "summary"] as const,
-  month: (month: string | null) => ["targets", "month", month ?? "current"] as const,
+  month: (q: TargetsParams) => ["targets", "month", q.month, q.from, q.to] as const,
+}
+
+/** One month's targets ("2026-12"), with the days the range column adds up. */
+export interface TargetsParams extends DayRange {
+  month: string
 }
 
 /** The floating button: shown or not, and its badge. Cheap, and refreshed now and then. */
@@ -25,23 +36,26 @@ export function useTargetsSummary() {
   })
 }
 
-/** One month's targets ("2026-12"; null = this month), as the popup reads them. */
-function targetsMonthQuery(month: string | null) {
+/** One month's targets and a range's numbers, as the popup reads them. */
+function targetsMonthQuery(q: TargetsParams) {
   return queryOptions({
-    queryKey: targetsKeys.month(month),
+    queryKey: targetsKeys.month(q),
     queryFn: async () =>
       (
         await apiFetch<{ data: TargetsResponse }>(
-          `/api/goals/targets${month ? `?month=${encodeURIComponent(month)}` : ""}`,
+          `/api/goals/targets?${new URLSearchParams({ month: q.month, from: q.from, to: q.to })}`,
         )
       ).data,
     staleTime: 60_000,
   })
 }
 
-/** One month's targets, fetched only while the popup is open. */
-export function useTargets(month: string | null, enabled: boolean) {
-  return useQuery({ ...targetsMonthQuery(month), enabled })
+/**
+ * One month's targets, fetched only while the popup is open. A new range keeps the last answer on
+ * screen until its own arrives, so the board doesn't blank out.
+ */
+export function useTargets(q: TargetsParams, enabled: boolean) {
+  return useQuery({ ...targetsMonthQuery(q), enabled, placeholderData: keepPreviousData })
 }
 
 export interface DayEntry {
@@ -88,16 +102,17 @@ export function useSaveDayEntries() {
   return useMutation({
     mutationFn: async ({
       day,
-      month,
+      query,
       entries,
     }: {
       day: string
-      month: string | null
+      /** What the popup is showing: re-read before saving. */
+      query: TargetsParams
       entries: DayEntry[]
     }): Promise<DayEntryOutcome[]> => {
       // A failed read leaves the check out rather than blocking the save.
       const fresh = await qc
-        .fetchQuery({ ...targetsMonthQuery(month), staleTime: 0 })
+        .fetchQuery({ ...targetsMonthQuery(query), staleTime: 0 })
         .catch(() => null)
       const moved = fresh ? movedTotals(fresh, day, entries) : new Map<string, number>()
 

@@ -23,26 +23,54 @@ import {
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DateField, parseDateString, toDateString } from "@/components/shared/date-field"
+import {
+  DateRangeField,
+  type DatePreset,
+  type DateRangeValue,
+} from "@/components/shared/date-range-field"
 import { EmptyState } from "@/components/shared/empty-state"
 import { SegmentedControl } from "@/components/shared/segmented-control"
 import { currentPlanMonth, formatMonth } from "@/features/projects/lib/calendar-months"
 import { fmtDate } from "@/features/projects/components/goal-status"
 import { VerdictDialog } from "@/features/projects/components/goal-verdict"
 import type { GoalVerdict } from "@/features/projects/lib/goal-accountability"
-import { useSaveDayEntries, useTargets } from "../hooks/use-targets"
+import { indiaToday } from "@/lib/dates"
+import { useSaveDayEntries, useTargets, type TargetsParams } from "../hooks/use-targets"
 import {
+  RANGE_PRESETS,
   SCOPE_LABEL,
   defaultEntryDay,
   monthOf,
   parseEntry,
+  presetRange,
   projectsForScope,
+  rangeLabel,
   shiftMonthKey,
   sumOn,
   tallyParts,
+  wholeMonthRange,
+  type DayRange,
+  type RangePresetKey,
 } from "../lib/targets"
 import type { TargetScope } from "../types"
 import { TargetsBoard } from "./targets-board"
-import type { EntryState } from "./target-goal-card"
+import type { EntryState, RangeView } from "./target-goal-card"
+
+/** The range picker's value: a quick pick's key, or "custom" for days picked on the calendar. */
+type RangePick = DayRange & { preset: RangePresetKey | "custom" }
+
+const pickPreset = (key: RangePresetKey, today: string): RangePick => ({
+  preset: key,
+  ...presetRange(key, today),
+})
+
+/** What the range button and the column say: the quick pick's name, else the days. */
+function pickLabel(pick: Pick<DateRangeValue, "preset" | "from" | "to">, today: string): string {
+  const preset = RANGE_PRESETS.find((p) => p.key === pick.preset)
+  if (preset) return preset.label
+  if (!pick.from) return "Pick days"
+  return rangeLabel({ from: pick.from, to: pick.to ?? pick.from }, today)
+}
 
 function SummaryChips({
   onTrack,
@@ -126,10 +154,28 @@ export function TargetsDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const thisMonth = currentPlanMonth()
-  const [month, setMonth] = React.useState(thisMonth)
-  const query = useTargets(month, open)
+  // Today in India, like the server's; the quick picks count back from it.
+  const today = indiaToday()
+  // The days the range column adds up. The board shows the month the range ends in.
+  const [range, setRange] = React.useState<RangePick>(() => pickPreset("today", today))
+  const month = monthOf(range.to)
+  const params: TargetsParams = { month, from: range.from, to: range.to }
+  const query = useTargets(params, open)
   // Only this month's answer: a stale one from another month would show under the wrong label.
   const data = query.data?.month === month ? query.data : undefined
+  // The last range's numbers stay up, dimmed, until the new range's arrive.
+  const rangeStale = !!data && (data.range.from !== range.from || data.range.to !== range.to)
+  const rangeView: RangeView = {
+    label: pickLabel(range, today),
+    title: rangeLabel(range, today),
+    isToday: range.from === today && range.to === today,
+    stale: rangeStale,
+  }
+  const presets: DatePreset[] = RANGE_PRESETS.map((p) => ({
+    key: p.key,
+    label: p.label,
+    range: () => presetRange(p.key, today),
+  }))
 
   const [scopePick, setScopePick] = React.useState<TargetScope | null>(null)
   const scope =
@@ -183,16 +229,28 @@ export function TargetsDialog({
     setSeen({})
     setDayPick(null)
   }
-  // Each opening starts on this month, and unsaved numbers never wait around for the next one.
+  // Each opening starts on today, and unsaved numbers never wait around for the next one.
   const [wasOpen, setWasOpen] = React.useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
     stopUpdating()
-    if (open) setMonth(thisMonth)
+    if (open) setRange(pickPreset("today", today))
   }
-  const changeMonth = (next: string) => {
-    stopUpdating()
-    setMonth(next)
+  const changeRange = (next: RangePick) => {
+    if (monthOf(next.to) !== month) stopUpdating()
+    setRange(next)
+  }
+  // The arrows show a whole month: its numbers so far, or all of them once it has ended.
+  const changeMonth = (next: string) =>
+    changeRange(
+      next === monthOf(today)
+        ? pickPreset("month", today)
+        : { preset: "custom", ...wholeMonthRange(next, today) },
+    )
+  const onRange = (v: DateRangeValue) => {
+    if (!v.from) return
+    const key = RANGE_PRESETS.find((p) => p.key === v.preset)?.key
+    changeRange({ preset: key ?? "custom", from: v.from, to: v.to ?? v.from })
   }
   const onDraft = (goalId: string, value: string) => {
     setDrafts((d) => ({ ...d, [goalId]: value }))
@@ -215,7 +273,7 @@ export function TargetsDialog({
       expected: seen[x.part.id] ?? sumOn(x.part.results, day),
     }))
     save.mutate(
-      { day, month, entries },
+      { day, query: params, entries },
       {
         onSuccess: (results) => {
           const savedIds = results.filter((r) => r.ok).map((r) => r.goalId)
@@ -295,7 +353,7 @@ export function TargetsDialog({
         projects={view}
         scope={scope}
         today={data.today}
-        showToday={showToday}
+        range={rangeView}
         entry={entry}
         onWhy={(title, verdict) => setWhy({ title, verdict })}
         onNavigate={() => onOpenChange(false)}
@@ -347,9 +405,20 @@ export function TargetsDialog({
                     <ChevronRight aria-hidden />
                   </Button>
                 </div>
+                <DateRangeField
+                  value={range}
+                  onChange={onRange}
+                  presets={presets}
+                  format={(v) => pickLabel(v, today)}
+                  disabled={{ after: parseDateString(today)! }}
+                  endMonth={parseDateString(`${monthOf(today)}-01`)}
+                  modal
+                  align="start"
+                  className="min-w-36"
+                />
                 {month !== thisMonth && (
-                  <Button variant="outline" onClick={() => changeMonth(thisMonth)}>
-                    This month
+                  <Button variant="outline" onClick={() => changeRange(pickPreset("today", today))}>
+                    Back to today
                   </Button>
                 )}
               </div>

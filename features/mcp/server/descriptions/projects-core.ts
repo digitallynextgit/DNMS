@@ -354,7 +354,7 @@ export const PROJECTS_CORE: DescriptionMap = {
     summary:
       "Monthly project targets for the signed-in person (the 'My targets' popup), by project in the Projects tab order: each target - this month's edition of a repeating goal, or a one-time goal due this month - with its service parts: target, achieved, expected by today (pace), progress, verdict, today's number, owner, whether they may add numbers (canEnter), and the day-by-day log. Open to all staff; what each person sees depends on their projects.",
     query:
-      "month: YYYY-MM (default this month, India time); summary: 1 = return only { visible, badge } for the floating button (badge = parts on projects they account-manage that they may fill in and that have no number for today)",
+      "month: YYYY-MM (default this month, India time); from, to: YYYY-MM-DD, send both or neither (default today) = the days each part's and target's rangeValue adds up, max about 3 years; a range crossing a month end also counts other months of a repeating target; summary: 1 = return only { visible, badge } for the floating button (badge = parts on projects they account-manage that they may fill in and that have no number for today)",
     keywords: [
       "targets",
       "monthly targets",
@@ -363,6 +363,8 @@ export const PROJECTS_CORE: DescriptionMap = {
       "my targets",
       "not updated today",
       "target vs achieved",
+      "last 7 days",
+      "date range",
     ],
     notes:
       "Tabs (scopes): mine = parts they or their service own; managed = projects they are primary or secondary Account Manager of; all = every project (project:write or project:view_all). defaultScope is the tab that opens first. Read-only: to add a day's number use POST /api/projects/[id]/goals/[goalId]/results with a part's id as [goalId], only where canEnter is true (Meta-read parts fill themselves).",

@@ -20,15 +20,22 @@ import {
   orderProjects,
   parseEntry,
   partsOf,
+  presetRange,
   projectProgress,
   projectsForScope,
+  rangeLabel,
+  seriesPartKey,
+  shiftDay,
   shiftMonthKey,
+  sumBetween,
   sumOn,
   sumRange,
   tallyParts,
   viewerRole,
+  wholeMonthRange,
   type EntryRuleInput,
 } from "./targets"
+import { targetsQuerySchema } from "../schemas/targets.schema"
 import type { TargetGoal, TargetPart, TargetProject } from "../types"
 
 const ME = "me"
@@ -299,6 +306,7 @@ function part(over: Partial<TargetPart> & { id: string }): TargetPart {
     verdict: null,
     actualSource: "MANUAL",
     todayValue: 0,
+    rangeValue: 0,
     lastResultOn: null,
     lastResultAt: null,
     canEnter: false,
@@ -326,6 +334,7 @@ function goalOf(id: string, parts: TargetPart[], progress = 50): TargetGoal {
     periodEnd: "2026-12-31",
     targetDate: "2026-12-31",
     todayValue: 0,
+    rangeValue: 0,
     split: true,
     closedForOwners: false,
     parts,
@@ -452,5 +461,72 @@ describe("months and the day picker", () => {
     expect(parseEntry("-1")).toBeNull()
     expect(parseEntry("abc")).toBeNull()
     expect(parseEntry("2000000000")).toBeNull()
+  })
+})
+
+describe("date range", () => {
+  const today = "2026-12-02"
+
+  it("shifts days across month and year ends", () => {
+    expect(shiftDay("2026-12-01", -1)).toBe("2026-11-30")
+    expect(shiftDay("2026-12-31", 1)).toBe("2027-01-01")
+    expect(shiftDay("2028-02-28", 1)).toBe("2028-02-29")
+  })
+
+  it("counts the quick picks back from today", () => {
+    expect(presetRange("today", today)).toEqual({ from: today, to: today })
+    expect(presetRange("yesterday", today)).toEqual({ from: "2026-12-01", to: "2026-12-01" })
+    expect(presetRange("last7", today)).toEqual({ from: "2026-11-26", to: today })
+    expect(presetRange("last30", today)).toEqual({ from: "2026-11-03", to: today })
+    expect(presetRange("month", today)).toEqual({ from: "2026-12-01", to: today })
+    expect(presetRange("lastMonth", today)).toEqual({ from: "2026-11-01", to: "2026-11-30" })
+    expect(presetRange("lastMonth", "2027-01-15")).toEqual({
+      from: "2026-12-01",
+      to: "2026-12-31",
+    })
+  })
+
+  it("shows a whole month, cut at today while it runs", () => {
+    expect(wholeMonthRange("2026-11", today)).toEqual({ from: "2026-11-01", to: "2026-11-30" })
+    expect(wholeMonthRange("2026-12", today)).toEqual({ from: "2026-12-01", to: today })
+    expect(wholeMonthRange("2027-01", today)).toEqual({ from: "2027-01-01", to: "2027-01-31" })
+  })
+
+  it("labels a range by its days", () => {
+    expect(rangeLabel({ from: today, to: today }, today)).toBe("Today")
+    expect(rangeLabel({ from: "2026-12-01", to: "2026-12-01" }, today)).toBe("Yesterday")
+    expect(rangeLabel({ from: "2026-11-20", to: "2026-11-20" }, today)).toBe("20 Nov")
+    expect(rangeLabel({ from: "2026-11-26", to: today }, today)).toBe("26 Nov - 2 Dec")
+    expect(rangeLabel({ from: "2025-12-26", to: "2026-01-02" }, today)).toBe("26 Dec 2025 - 2 Jan")
+  })
+
+  it("adds up only the days inside the range", () => {
+    const results = [
+      { recordedFor: "2026-11-30", value: 5 },
+      { recordedFor: "2026-12-01", value: 2 },
+      { recordedFor: "2026-12-01", value: 3 },
+      { recordedFor: "2026-12-02", value: 4 },
+    ]
+    expect(sumBetween(results, { from: "2026-12-01", to: "2026-12-01" })).toBe(5)
+    expect(sumBetween(results, { from: "2026-11-30", to: "2026-12-02" })).toBe(14)
+    expect(sumBetween(results, { from: "2026-12-03", to: "2026-12-09" })).toBe(0)
+  })
+
+  it("matches a part with the same part in another month's edition", () => {
+    expect(seriesPartKey("s1", { self: true, service: "SMO", title: "x" })).toBe("s1|*")
+    expect(seriesPartKey("s1", { self: false, service: "SMO", title: "Social" })).toBe("s1|s:SMO")
+    expect(seriesPartKey("s1", { self: false, service: null, title: "Walk-ins" })).toBe(
+      "s1|t:Walk-ins",
+    )
+  })
+
+  it("takes both ends of a range or neither, in order and real", () => {
+    const ok = (q: Record<string, string>) => targetsQuerySchema.safeParse(q).success
+    expect(ok({ month: "2026-12", from: "2026-11-26", to: "2026-12-02" })).toBe(true)
+    expect(ok({ month: "2026-12" })).toBe(true)
+    expect(ok({ month: "2026-12", from: "2026-11-26" })).toBe(false)
+    expect(ok({ month: "2026-12", from: "2026-12-02", to: "2026-11-26" })).toBe(false)
+    expect(ok({ month: "2026-12", from: "2026-02-31", to: "2026-03-01" })).toBe(false)
+    expect(ok({ month: "2026-12", from: "2020-01-01", to: "2026-12-02" })).toBe(false)
   })
 })

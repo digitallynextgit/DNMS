@@ -45,9 +45,12 @@ import {
   orderProjects,
   partsOf,
   projectsForScope,
+  seriesPartKey,
+  sumBetween,
   sumOn,
   sumRange,
   viewerRole,
+  type DayRange,
   type WindowShape,
 } from "../lib/targets"
 import type {
@@ -275,19 +278,23 @@ type Daily = ReadonlyMap<string, number>
 
 const NO_DAYS: Daily = new Map()
 
-/** Meta purchases per project per day across these goals' windows, in one query. */
+/**
+ * Meta purchases per project per day across these goals' windows and the range column's days, in
+ * one query.
+ */
 async function loadMetaDaily(
   rows: readonly GoalRow[],
   todayIso: string,
+  extra: DayRange,
 ): Promise<Map<string, Map<string, number>>> {
-  const ranges = rows.flatMap((r) => {
-    const range = metaRange(windowOf(r), todayIso)
-    return range ? [{ projectId: r.projectId, ...range }] : []
-  })
+  const ranges = rows.map((r) => ({
+    projectId: r.projectId,
+    ...(metaRange(windowOf(r), todayIso) ?? extra),
+  }))
   const out = new Map<string, Map<string, number>>()
   if (ranges.length === 0) return out
-  const from = ranges.reduce((min, r) => (r.from < min ? r.from : min), ranges[0]!.from)
-  const to = ranges.reduce((max, r) => (r.to > max ? r.to : max), ranges[0]!.to)
+  const from = ranges.reduce((min, r) => (r.from < min ? r.from : min), extra.from)
+  const to = ranges.reduce((max, r) => (r.to > max ? r.to : max), extra.to)
   const metrics = await db.metaCampaignMetric.findMany({
     where: {
       campaign: { projectId: { in: [...new Set(ranges.map((r) => r.projectId))] } },
@@ -300,6 +307,60 @@ async function loadMetaDaily(
     const byDay = out.get(m.campaign.projectId) ?? new Map<string, number>()
     out.set(m.campaign.projectId, byDay)
     byDay.set(day, (byDay.get(day) ?? 0) + m.purchases)
+  }
+  return out
+}
+
+/**
+ * Numbers entered on other months' editions of these repeating targets for days in the range, by
+ * seriesPartKey, so a range across a month end counts both months. Only read when the range leaves
+ * the month on screen; this month's own numbers are already on its rows.
+ */
+async function loadSeriesRange(
+  projectIds: string[],
+  rows: readonly GoalRow[],
+  range: DayRange,
+  period: GoalPeriod,
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const seriesIds = [...new Set(rows.flatMap((r) => (r.seriesId ? [r.seriesId] : [])))]
+  if (seriesIds.length === 0) return out
+  if (range.from >= ymd(period.start)! && range.to <= ymd(period.end)!) return out
+  const results = await db.projectGoalResult.findMany({
+    where: {
+      recordedFor: { gte: dayDate(range.from), lte: dayDate(range.to) },
+      goalId: { notIn: rows.map((r) => r.id) },
+      goal: {
+        projectId: { in: projectIds },
+        isActive: true,
+        status: { not: "DISCARDED" },
+        OR: [{ seriesId: { in: seriesIds } }, { parent: { is: { seriesId: { in: seriesIds } } } }],
+      },
+    },
+    select: {
+      value: true,
+      goal: {
+        select: {
+          parentId: true,
+          seriesId: true,
+          service: true,
+          title: true,
+          parent: { select: { seriesId: true } },
+        },
+      },
+    },
+  })
+  const add = (key: string, n: number) => out.set(key, (out.get(key) ?? 0) + n)
+  for (const r of results) {
+    const seriesId = r.goal.seriesId ?? r.goal.parent?.seriesId
+    if (!seriesId) continue
+    // Everything in the series counts toward a target that isn't split...
+    add(seriesPartKey(seriesId, { self: true, service: null, title: "" }), r.value)
+    // ...and a part's numbers toward the same part.
+    if (r.goal.parentId !== null) {
+      const part = { self: false, service: r.goal.service, title: r.goal.title }
+      add(seriesPartKey(seriesId, part), r.value)
+    }
   }
   return out
 }
@@ -330,6 +391,10 @@ interface Ctx {
   plans: GoalPlans
   monthKey: string
   currentMonth: string
+  /** The days the range column adds up. */
+  range: DayRange
+  /** Other months' numbers for the range, by seriesPartKey (loadSeriesRange). */
+  seriesRange: ReadonlyMap<string, number>
 }
 
 function toPart(
@@ -364,9 +429,16 @@ function toPart(
         createdAt: r.createdAt,
       }))
   const role = viewerRole(ctx.v.id, node, node.service ? project.owners.get(node.service) : null)
+  const self = node.id === main.id
+  const seriesId = node.seriesId ?? main.seriesId
+  const otherMonths = seriesId
+    ? (ctx.seriesRange.get(
+        seriesPartKey(seriesId, { self, service: node.service, title: node.title }),
+      ) ?? 0)
+    : 0
   return {
     id: node.id,
-    self: node.id === main.id,
+    self,
     service: node.service,
     title: node.title,
     owner: row.owner ? person(row.owner) : null,
@@ -389,6 +461,10 @@ function toPart(
           }),
     actualSource: node.actualSource,
     todayValue: sumOn(results, ctx.day),
+    // A Meta-read part counts the project's purchases on those days, whichever month they fall in.
+    rangeValue: meta
+      ? sumRange(project.daily, ctx.range)
+      : sumBetween(results, ctx.range) + otherMonths,
     lastResultOn: meta ? (results[0]?.recordedFor ?? null) : node.lastResultOn,
     lastResultAt: results.reduce<string | null>(
       (max, r) => (r.createdAt && (!max || r.createdAt > max) ? r.createdAt : max),
@@ -459,6 +535,7 @@ function toProject(
       periodEnd: main.periodEnd,
       targetDate: main.targetDate,
       todayValue: parts.reduce((s, x) => s + x.todayValue, 0),
+      rangeValue: parts.reduce((s, x) => s + x.rangeValue, 0),
       split,
       closedForOwners:
         main.periodEnd !== null && daysFromTo(main.periodEnd, ctx.todayIso) > OWNER_GRACE_DAYS,
@@ -483,11 +560,13 @@ function toProject(
 /**
  * The viewer's targets for a month ("2026-12"; default this month in India), grouped by project in
  * the Projects tab's order, with the tabs they may use. Every project's goals for All, their own
- * projects' for My projects, and the goals holding their parts elsewhere for Mine.
+ * projects' for My projects, and the goals holding their parts elsewhere for Mine. `range` is the
+ * days each row's rangeValue adds up (default today, India).
  */
 export async function getTargets(
   session: Session,
   month?: string | null,
+  range?: DayRange | null,
 ): Promise<TargetsResponse> {
   const v = viewerOf(session)
   const period = monthPeriod(month) ?? planMonthPeriod()
@@ -495,6 +574,7 @@ export async function getTargets(
   const day = indiaToday()
   const today = todayUtc()
   const todayIso = ymd(today)!
+  const days: DayRange = range ?? { from: day, to: day }
 
   const projects = await db.project.findMany({
     where: v.seesAll ? {} : involvedWhere(v),
@@ -510,6 +590,7 @@ export async function getTargets(
   const response: TargetsResponse = {
     month: monthKey,
     today: day,
+    range: days,
     entryDays: entryDaysFor(monthKey, day),
     scopes,
     defaultScope: defaultScope(scopes),
@@ -530,7 +611,7 @@ export async function getTargets(
   const byProject = groupBy(rows, (r) => r.projectId)
   const live = orderProjects(projects.filter((p) => byProject.has(p.id)))
   const liveIds = live.map((p) => p.id)
-  const [outputs, plans, metaDaily] = await Promise.all([
+  const [outputs, plans, metaDaily, seriesRange] = await Promise.all([
     loadGoalOutputs(liveIds, targetTypeKeys(rows)),
     loadPlans(
       liveIds,
@@ -540,7 +621,9 @@ export async function getTargets(
     loadMetaDaily(
       rows.filter((r) => r.actualSource === "META_PURCHASES"),
       todayIso,
+      days,
     ),
+    loadSeriesRange(liveIds, rows, days, period),
   ])
 
   const ctx: Ctx = {
@@ -551,6 +634,8 @@ export async function getTargets(
     plans,
     monthKey,
     currentMonth: periodKey(planMonthPeriod().start),
+    range: days,
+    seriesRange,
   }
   for (const p of live) {
     const own = byProject.get(p.id)!

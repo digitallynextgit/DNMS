@@ -9,7 +9,7 @@ import { ProgressBar } from "@/features/projects/components/goal-status"
 import type { GoalVerdict } from "@/features/projects/lib/goal-accountability"
 import { projectProgress } from "../lib/targets"
 import type { TargetProject, TargetScope } from "../types"
-import { TargetGoalCard, type EntryState } from "./target-goal-card"
+import { TargetGoalCard, type EntryState, type RangeView } from "./target-goal-card"
 
 const sectionId = (projectId: string) => `targets-project-${projectId}`
 
@@ -24,7 +24,7 @@ export function TargetsBoard({
   projects,
   scope,
   today,
-  showToday,
+  range,
   entry,
   onWhy,
   onNavigate,
@@ -32,7 +32,7 @@ export function TargetsBoard({
   projects: readonly TargetProject[]
   scope: TargetScope
   today: string
-  showToday: boolean
+  range: RangeView
   entry: EntryState | null
   onWhy: (title: string, verdict: GoalVerdict) => void
   /** A link is leaving the popup for a project page. */
@@ -159,7 +159,7 @@ export function TargetsBoard({
                     goal={g}
                     amName={amName}
                     showOwner={scope !== "mine"}
-                    showToday={showToday}
+                    range={range}
                     today={today}
                     entry={entry}
                     onWhy={onWhy}
