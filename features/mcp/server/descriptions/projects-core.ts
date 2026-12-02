@@ -559,36 +559,6 @@ export const PROJECTS_CORE: DescriptionMap = {
     ],
     notes: "Records who changed the status and when. Returns the whole updated checklist.",
   },
-  "GET /api/projects/[id]/growth-review": {
-    summary:
-      "The project's Growth review (Analytics > Growth review, the H2S weekly review sheet): the previous and current week it compares (from/to dates, or null), and one row per metric it uses with Sr. no, channel, metric name, how to calculate, healthy range, and the previous and current numbers. Anyone with access to the project.",
-    keywords: [
-      "growth review",
-      "weekly review",
-      "growth metrics",
-      "previous week vs current week",
-      "h2s metrics",
-      "MER",
-      "AOV",
-      "conversion rate",
-    ],
-    notes:
-      'Values are strings of digits ("" = empty). A two-number metric (parts has 2 entries, e.g. Revenue / orders, CTR / Average Position) stores both as "59438/12". canChoose = may change which metrics the project uses.',
-  },
-  "PATCH /api/projects/[id]/growth-review": {
-    summary:
-      "Set the Growth review's previous and/or current week (date ranges), or which standard metrics the project uses. Anyone with access to the project may set the weeks; only its Account Managers (or project:write) may change the metrics.",
-    body: "{ previous?: { from: YYYY-MM-DD, to: YYYY-MM-DD } | null; current?: same; metricKeys?: string[] of metric keys from GET (empty array = all metrics) } - at least one is required",
-    keywords: ["set review week", "growth review dates", "choose growth metrics"],
-    notes: "Returns the whole updated review. Numbers entered for an unticked metric are kept.",
-  },
-  "PUT /api/projects/[id]/growth-review/values/[key]": {
-    summary:
-      "Enter a metric's previous and/or current number on the project's Growth review. Anyone with access to the project. [key] = metric key from GET /api/projects/[id]/growth-review (e.g. mer, revenue-orders, non-brand-clicks).",
-    body: '{ previous?: string; current?: string } - digits and one dot only, "" to clear; a two-number metric takes "a/b" (e.g. "59438/12"); at least one is required',
-    keywords: ["enter growth metric", "fill weekly review", "update metric value"],
-    notes: "Returns the saved { key, previous, current }.",
-  },
   "PATCH /api/projects/[id]/requirements/[requirementId]": {
     summary:
       "Move a requirement's status, e.g. mark it provided, rejected or closed. For the person it is requested from, the person who raised it, the Account Manager or project:write holders.",

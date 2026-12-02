@@ -677,7 +677,6 @@ model Employee {
   checklistItemsDone  ChecklistInstanceItem[] @relation("ChecklistItemDoneBy")
   kickoffItemsDone    ProjectKickoffItem[]    @relation("KickoffDoneBy")
   webChecklistUpdates ProjectWebChecklistItem[] @relation("WebChecklistUpdatedBy")
-  growthValueUpdates  ProjectGrowthValue[]      @relation("GrowthValueUpdatedBy")
 
   joineeScorecard      JoineeScorecard?  @relation("JoineeScorecardEmployee")
   joineeScorecardsSpoc JoineeScorecard[] @relation("JoineeScorecardHrSpoc")
@@ -1897,8 +1896,6 @@ model Project {
   requirements            ProjectRequirement[]
   kickoffItems            ProjectKickoffItem[]
   webChecklistItems       ProjectWebChecklistItem[]
-  growthReview            ProjectGrowthReview?
-  growthValues            ProjectGrowthValue[]
 
   mailers        ProjectMailer[]
   emailTemplates ProjectEmailTemplate[]
@@ -3433,48 +3430,6 @@ model ProjectWebChecklistItem {
   @@unique([projectId, key])
   @@index([tenantId])
   @@map("project_web_checklist_items")
-}
-
-/// Analytics > Growth review (the H2S weekly review sheet): one per project - the two periods it
-/// compares and which of the standard metrics (features/growth-review/lib/catalogue.ts) it uses.
-model ProjectGrowthReview {
-  tenantId     String    @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
-  id           String    @id @default(uuid()) @map("id")
-  projectId    String    @unique @map("project_id")
-  previousFrom DateTime? @map("previous_from") @db.Date
-  previousTo   DateTime? @map("previous_to") @db.Date
-  currentFrom  DateTime? @map("current_from") @db.Date
-  currentTo    DateTime? @map("current_to") @db.Date
-  /// Catalogue keys the project uses, in no particular order. Empty = every metric.
-  metricKeys   String[]  @default([]) @map("metric_keys")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
-
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
-  @@index([tenantId])
-  @@map("project_growth_reviews")
-}
-
-/// One metric's two numbers on a project's Growth review. A two-number metric ("Revenue / orders")
-/// keeps both as "59438/12".
-model ProjectGrowthValue {
-  tenantId    String   @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
-  id          String   @id @default(uuid()) @map("id")
-  projectId   String   @map("project_id")
-  metricKey   String   @map("metric_key")
-  previous    String   @default("") @map("previous")
-  current     String   @default("") @map("current")
-  updatedById String?  @map("updated_by_id")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  updatedBy Employee? @relation("GrowthValueUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-
-  @@unique([projectId, metricKey])
-  @@index([tenantId])
-  @@map("project_growth_values")
 }
 
 model ProjectActivity {

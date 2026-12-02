@@ -16,7 +16,6 @@ import {
   Gauge,
   CalendarDays,
   ListChecks,
-  ClipboardList,
 } from "lucide-react"
 import {
   ResponsiveContainer,
@@ -46,7 +45,6 @@ import { FacebookIcon, inr, compact, CAMPAIGN_STATUS_COLORS, SHOPIFY_GREEN } fro
 import { InsightsRangeBar, useInsightsRange } from "./insights-range"
 import { ShopifyInsights } from "./shopify-insights"
 import { MetricsTab } from "@/features/metrics"
-import { GrowthReviewTab } from "@/features/growth-review"
 import { WebChecklistTab } from "./web-checklist-tab"
 import { useProjectIntegration, useSyncMeta } from "../hooks/use-integration"
 import {
@@ -68,8 +66,7 @@ export function InsightsTab({ projectId, canManage }: { projectId: string; canMa
           items={[
             { value: "overview", label: "Overview", icon: LayoutDashboard },
             { value: "goals", label: "Goals & growth", icon: Target },
-            { value: "metrics", label: "Metrics", icon: Gauge },
-            { value: "growth-review", label: "Growth review", icon: ClipboardList },
+            { value: "metrics", label: "Growth metrics", icon: Gauge },
             { value: "people", label: "Teams & people", icon: Users },
             { value: "calendars", label: "Calendars", icon: CalendarDays },
             { value: "meta", label: "Meta Ads", icon: MetaAdsIcon },
@@ -89,9 +86,6 @@ export function InsightsTab({ projectId, canManage }: { projectId: string; canMa
       </TabsContent>
       <TabsContent value="metrics">
         <MetricsTab projectId={projectId} />
-      </TabsContent>
-      <TabsContent value="growth-review">
-        <GrowthReviewTab projectId={projectId} />
       </TabsContent>
       <TabsContent value="people">
         <AnalyticsPeople projectId={projectId} />

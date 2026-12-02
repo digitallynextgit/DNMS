@@ -31,31 +31,55 @@ export const COST_METRICS: DescriptionMap = {
 
   "GET /api/projects/[id]/metrics": {
     summary:
-      "A project's weekly metrics scorecard: one row per metric, grouped by channel, with this week's value, the week before it and the change between them. Anyone on the project.",
-    query: "week: any YYYY-MM-DD inside the week (defaults to the current week)",
-    keywords: ["metrics", "scorecard", "weekly metrics", "growth metrics", "kpi"],
+      "A project's Growth metrics sheet (Analytics > Growth metrics, the weekly growth review): one row per metric it shows, in sheet order with its channel, how to calculate it and its healthy range, the number for the week asked for (current) and for the week it is compared with (previous). Anyone with access to the project. The first open seeds the standard set.",
+    query:
+      "week: any YYYY-MM-DD inside the week (defaults to the current week; weeks run Monday-Sunday); compare: how many weeks back the comparison week is, 1-52 (default 1 = the week before)",
+    keywords: [
+      "metrics",
+      "growth metrics",
+      "growth review",
+      "weekly review",
+      "scorecard",
+      "weekly metrics",
+      "previous week vs current week",
+      "kpi",
+      "MER",
+      "AOV",
+      "conversion rate",
+    ],
+    notes:
+      "Returns { weekStart, compareWeek, metrics: [{ id, channel, name, unit: CURRENCY|PERCENT|COUNT|RATIO|NUMBER, howTo, healthyMin, healthyMax, healthyNote, goodWhen: UP|DOWN, current, previous }], choices: every metric incl. hidden ones with isActive, canManage, filledWeeks }. Numbers are plain numbers (a percent as 2.5, not 0.025); null = not entered.",
   },
   "POST /api/projects/[id]/metrics": {
     summary:
-      "Add a metric to a project's scorecard. The project's managers only. A project opened for the first time is seeded with the standard set, so add this only for something the standard set misses.",
-    body: "{ channel (required); name (required); unit; goodWhen: UP|DOWN }",
+      "Add a metric of the project's own to its Growth metrics sheet. The project's Account Managers or project:write only. Every project already has the standard set, so add this only for something the set misses.",
+    body: "{ channel (required): Overall|SEO|SMO|Email / WhatsApp / SMS|Ecommerce|PR|AEO|GEO; name (required); unit?: CURRENCY|PERCENT|COUNT|RATIO|NUMBER; goodWhen?: UP|DOWN; howTo?; healthyMin?; healthyMax?; healthyNote? }",
     keywords: ["add metric", "new metric", "track a metric"],
   },
+  "PATCH /api/projects/[id]/metrics": {
+    summary:
+      "Choose which metrics the project's Growth metrics sheet shows; every other metric is hidden. The project's Account Managers or project:write only. Hidden metrics keep their numbers and come back with them when shown again.",
+    body: "{ activeIds (required): metric ids to show, at least one - from GET's choices }",
+    keywords: ["choose metrics", "hide metric", "show metric", "which metrics"],
+    notes: "Returns { shown, hidden } counts. Ids from another project are ignored.",
+  },
   "PATCH /api/projects/[id]/metrics/[metricId]": {
-    summary: "Rename a metric or change its unit or direction. The project's managers only.",
-    body: "{ name?; unit?; goodWhen?: UP|DOWN }",
-    keywords: ["edit metric", "rename metric"],
+    summary:
+      "Change a metric: its name, channel, unit, direction, healthy range or how-to text. The project's Account Managers or project:write only. Only the fields sent change.",
+    body: "{ name?; channel?; unit?; goodWhen?: UP|DOWN; howTo?; healthyMin?; healthyMax?; healthyNote? }",
+    keywords: ["edit metric", "rename metric", "healthy range"],
   },
   "DELETE /api/projects/[id]/metrics/[metricId]": {
     summary:
-      "Remove a metric from the scorecard. The project's managers only. It is a soft delete: the figures already entered are kept.",
+      "Hide one metric from the Growth metrics sheet. The project's Account Managers or project:write only. The numbers already entered are kept; PATCH /api/projects/[id]/metrics shows it again.",
     keywords: ["delete metric", "remove metric"],
   },
   "PUT /api/projects/[id]/metrics/entries": {
     summary:
-      "Save one week's figures for a project's metrics. Anyone on the project. A cleared box deletes that week's figure rather than storing a zero, so an empty week stays empty.",
-    body: "{ week: YYYY-MM-DD (required); entries: [{ metricId, value: number | null }] }",
-    keywords: ["enter metrics", "fill metrics", "save metrics", "weekly figures"],
+      "Enter numbers on a project's Growth metrics sheet for one week. Anyone with access to the project. A null value clears that week's number rather than storing a zero, so an empty week stays empty.",
+    body: "{ weekStart (required): any YYYY-MM-DD inside the week; values (required): [{ metricId, value: number | null, note?: string }] }",
+    keywords: ["enter metrics", "fill metrics", "save metrics", "weekly figures", "fill growth review"],
+    notes: "Returns { saved, cleared }. A note left out is left as it was.",
   },
 
   "GET /api/quiz-scorecards": {

@@ -10,4 +10,4 @@ export {
   weekLabel,
   weekStartOf,
 } from "./lib/metrics"
-export type { MetricRow, MetricsBoard } from "./types"
+export type { MetricChoice, MetricRow, MetricsBoard } from "./types"

@@ -5,7 +5,12 @@ import { db } from "@/server/db"
 import { NotFoundError } from "@/lib/errors"
 import { canAccessProject, canManageProject } from "@/features/projects/server/project-access"
 import { shiftWeek, STANDARD_METRICS, weekStartOf } from "../lib/metrics"
-import type { CreateMetricInput, SaveEntriesInput, UpdateMetricInput } from "../schemas/metrics.schema"
+import type {
+  CreateMetricInput,
+  MetricSelectionInput,
+  SaveEntriesInput,
+  UpdateMetricInput,
+} from "../schemas/metrics.schema"
 import type { MetricRow, MetricsBoard } from "../types"
 
 const asDate = (weekStart: string) => new Date(`${weekStart}T00:00:00.000Z`)
@@ -16,13 +21,15 @@ export async function metricsAccess(session: Session, projectId: string) {
 }
 
 /**
- * A project's scorecard lines, seeded with the standard set the first time it is opened. Seeding
- * here rather than at project creation means projects that existed before this tab also get it.
+ * A project's scorecard lines: the standard set on first open, and any standard metric added to
+ * the set since. Matching is by name across hidden metrics too, so one a manager hid stays hidden.
+ * Seeding here rather than at project creation means older projects get it as well.
  */
 export async function ensureMetrics(projectId: string): Promise<void> {
-  const have = await db.projectMetric.count({ where: { projectId } })
-  if (have > 0) return
-  for (const [i, m] of STANDARD_METRICS.entries()) {
+  const have = await db.projectMetric.findMany({ where: { projectId }, select: { name: true } })
+  const names = new Set(have.map((m) => m.name.toLowerCase()))
+  for (const m of STANDARD_METRICS) {
+    if ([m.name, ...(m.formerNames ?? [])].some((n) => names.has(n.toLowerCase()))) continue
     // One at a time: createMany trips the pg adapter here (see the roles route).
     await db.projectMetric.create({
       data: {
@@ -35,24 +42,25 @@ export async function ensureMetrics(projectId: string): Promise<void> {
         healthyMax: m.healthyMax ?? null,
         goodWhen: m.goodWhen ?? "UP",
         healthyNote: m.healthyNote ?? null,
-        sortOrder: i * 10,
+        sortOrder: m.order,
       },
     })
   }
 }
 
-/** The scorecard for one week, with the week before it alongside for the change column. */
+/** The scorecard for one week, with the week it is compared with (`compare` weeks before). */
 export async function getBoard(
   projectId: string,
   session: Session,
   weekStartRaw?: string | null,
+  compare = 1,
 ): Promise<MetricsBoard> {
   await ensureMetrics(projectId)
   const weekStart = weekStartRaw ? weekStartOf(weekStartRaw) : weekStartOf(new Date())
-  const previous = shiftWeek(weekStart, -1)
+  const compareWeek = shiftWeek(weekStart, -compare)
 
-  const metrics = await db.projectMetric.findMany({
-    where: { projectId, isActive: true },
+  const all = await db.projectMetric.findMany({
+    where: { projectId },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: {
       id: true,
@@ -65,19 +73,27 @@ export async function getBoard(
       goodWhen: true,
       healthyNote: true,
       sortOrder: true,
+      isActive: true,
       entries: {
-        where: { weekStart: { in: [asDate(weekStart), asDate(previous)] } },
+        where: { weekStart: { in: [asDate(weekStart), asDate(compareWeek)] } },
         select: { weekStart: true, value: true, note: true },
       },
     },
   })
 
-  const rows: MetricRow[] = metrics.map((m) => {
-    const cur = m.entries.find((e) => e.weekStart.toISOString().slice(0, 10) === weekStart)
-    const prev = m.entries.find((e) => e.weekStart.toISOString().slice(0, 10) === previous)
-    const { entries: _entries, ...rest } = m
-    return { ...rest, current: cur?.value ?? null, previous: prev?.value ?? null, note: cur?.note ?? null }
-  })
+  const rows: MetricRow[] = all
+    .filter((m) => m.isActive)
+    .map((m) => {
+      const cur = m.entries.find((e) => e.weekStart.toISOString().slice(0, 10) === weekStart)
+      const prev = m.entries.find((e) => e.weekStart.toISOString().slice(0, 10) === compareWeek)
+      const { entries: _entries, isActive: _isActive, ...rest } = m
+      return {
+        ...rest,
+        current: cur?.value ?? null,
+        previous: prev?.value ?? null,
+        note: cur?.note ?? null,
+      }
+    })
 
   const filled = await db.projectMetricEntry.findMany({
     where: { metric: { projectId }, value: { not: null } },
@@ -89,18 +105,28 @@ export async function getBoard(
 
   return {
     weekStart,
+    compareWeek,
     metrics: rows,
+    choices: all.map((m) => ({ id: m.id, channel: m.channel, name: m.name, isActive: m.isActive })),
     canManage: (await metricsAccess(session, projectId)).canManage,
     filledWeeks: filled.map((f) => f.weekStart.toISOString().slice(0, 10)),
   }
 }
 
 export async function createMetric(projectId: string, input: CreateMetricInput) {
-  const last = await db.projectMetric.findFirst({
-    where: { projectId },
+  // A custom metric goes to the end of its channel, so the sheet keeps its channel grouping.
+  const inChannel = await db.projectMetric.findFirst({
+    where: { projectId, channel: input.channel },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   })
+  const last =
+    inChannel ??
+    (await db.projectMetric.findFirst({
+      where: { projectId },
+      orderBy: { sortOrder: "desc" },
+      select: { sortOrder: true },
+    }))
   return db.projectMetric.create({
     data: {
       projectId,
@@ -112,14 +138,17 @@ export async function createMetric(projectId: string, input: CreateMetricInput) 
       healthyMax: input.healthyMax ?? null,
       goodWhen: input.goodWhen,
       healthyNote: input.healthyNote ?? null,
-      sortOrder: input.sortOrder ?? (last?.sortOrder ?? 0) + 10,
+      sortOrder: input.sortOrder ?? (last?.sortOrder ?? 0) + 1,
     },
     select: { id: true },
   })
 }
 
 async function metricFor(projectId: string, metricId: string) {
-  const m = await db.projectMetric.findFirst({ where: { id: metricId, projectId }, select: { id: true } })
+  const m = await db.projectMetric.findFirst({
+    where: { id: metricId, projectId },
+    select: { id: true },
+  })
   if (!m) throw new NotFoundError("Metric")
   return m
 }
@@ -149,10 +178,33 @@ export async function removeMetric(projectId: string, metricId: string) {
   await db.projectMetric.update({ where: { id: metricId }, data: { isActive: false } })
 }
 
-/** Save one week. A cleared box deletes that number rather than storing a nought. */
+/**
+ * Show exactly these metrics and hide the rest. Hidden ones keep their numbers and come back with
+ * them when shown again. Ids from another project are ignored.
+ */
+export async function setActiveMetrics(
+  projectId: string,
+  input: MetricSelectionInput,
+): Promise<{ shown: number; hidden: number }> {
+  const ids = [...new Set(input.activeIds)]
+  const shown = await db.projectMetric.updateMany({
+    where: { projectId, id: { in: ids } },
+    data: { isActive: true },
+  })
+  const hidden = await db.projectMetric.updateMany({
+    where: { projectId, id: { notIn: ids }, isActive: true },
+    data: { isActive: false },
+  })
+  return { shown: shown.count, hidden: hidden.count }
+}
+
+/**
+ * Save numbers for one week. A cleared box removes that number rather than storing a nought; the
+ * row itself goes only when it has no note either. A note left out of the input is left alone.
+ */
 export async function saveEntries(
   projectId: string,
-  actorId: string,
+  actorId: string | null,
   input: SaveEntriesInput,
 ): Promise<{ saved: number; cleared: number }> {
   const weekStart = asDate(weekStartOf(input.weekStart))
@@ -166,18 +218,26 @@ export async function saveEntries(
   let cleared = 0
   for (const v of input.values) {
     if (!allowed.has(v.metricId)) continue
-    const note = v.note?.trim() || null
-    if (v.value == null && !note) {
-      const gone = await db.projectMetricEntry.deleteMany({
-        where: { metricId: v.metricId, weekStart },
-      })
-      cleared += gone.count
-      continue
+    const where = { metricId_weekStart: { metricId: v.metricId, weekStart } }
+    const note = v.note === undefined ? undefined : v.note?.trim() || null
+    const value = v.value ?? null
+
+    if (value == null) {
+      const existing = await db.projectMetricEntry.findUnique({ where, select: { note: true } })
+      const keptNote = note === undefined ? (existing?.note ?? null) : note
+      if (!keptNote) {
+        if (existing) {
+          await db.projectMetricEntry.delete({ where })
+          cleared++
+        }
+        continue
+      }
     }
+
     await db.projectMetricEntry.upsert({
-      where: { metricId_weekStart: { metricId: v.metricId, weekStart } },
-      create: { metricId: v.metricId, weekStart, value: v.value ?? null, note, enteredById: actorId },
-      update: { value: v.value ?? null, note, enteredById: actorId },
+      where,
+      create: { metricId: v.metricId, weekStart, value, note: note ?? null, enteredById: actorId },
+      update: { value, ...(note === undefined ? {} : { note }), enteredById: actorId },
     })
     saved++
   }
