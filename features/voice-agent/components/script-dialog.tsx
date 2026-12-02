@@ -23,14 +23,15 @@ import {
   PURPOSES,
   PURPOSE_KEYS,
   STANDARD_OUTCOMES,
-  VOICES,
   languageLabel,
   normaliseOutcome,
   outcomeLabel,
-  voiceLabel,
+  providerLabel,
+  voiceFitsProvider,
   type Purpose,
 } from "../lib/voice-options"
-import type { VoiceAgentSettings, VoiceScript } from "../types"
+import type { VoiceAgentSettings, VoiceScript, VoiceServiceStatus } from "../types"
+import { ProviderSelect, VoiceName, VoicePicker } from "./voice-picker"
 import { Field, ToggleRow } from "./voice-ui"
 
 const DEFAULT = "__default__"
@@ -39,6 +40,8 @@ interface Draft {
   name: string
   purpose: Purpose
   language: string | null
+  /** "" = the agent's voice. */
+  ttsProvider: string
   voice: string | null
   openingLine: string
   body: string
@@ -53,6 +56,7 @@ function blank(): Draft {
     name: "",
     purpose: "SALES",
     language: null,
+    ttsProvider: "",
     voice: null,
     openingLine: "",
     body: PURPOSES.SALES.body,
@@ -68,6 +72,8 @@ function fromScript(s: VoiceScript): Draft {
     name: s.name,
     purpose: (s.purpose in PURPOSES ? s.purpose : "CUSTOM") as Purpose,
     language: s.language,
+    // An older script with only a Sarvam voice reads as a Sarvam choice.
+    ttsProvider: s.ttsProvider ?? (s.voice ? "sarvam" : ""),
     voice: s.voice,
     openingLine: s.openingLine ?? "",
     body: s.body,
@@ -82,6 +88,7 @@ export function ScriptDialog({
   projectRef,
   projectName,
   settings,
+  service,
   script,
   open,
   onOpenChange,
@@ -89,6 +96,7 @@ export function ScriptDialog({
   projectRef: string
   projectName: string
   settings: VoiceAgentSettings
+  service: VoiceServiceStatus
   /** null = a new script. */
   script: VoiceScript | null
   open: boolean
@@ -125,7 +133,9 @@ export function ScriptDialog({
       ? "Give the script a name"
       : draft.body.trim().length < 20
         ? "Write what the agent should say"
-        : null
+        : draft.ttsProvider && !voiceFitsProvider(draft.ttsProvider, draft.voice ?? "")
+          ? "Pick a voice"
+          : null
 
   const instruction = preview
     ? buildInstruction({
@@ -165,6 +175,8 @@ export function ScriptDialog({
               ...draft,
               name: draft.name.trim(),
               openingLine: draft.openingLine.trim() || null,
+              ttsProvider: (draft.ttsProvider || null) as "sarvam" | "elevenlabs" | null,
+              voice: draft.ttsProvider ? draft.voice : null,
             },
           },
           { onSuccess: () => onOpenChange(false) },
@@ -219,25 +231,38 @@ export function ScriptDialog({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Voice">
-          <Select
-            value={draft.voice ?? DEFAULT}
-            onValueChange={(v) => set("voice", v === DEFAULT ? null : v)}
-          >
-            <SelectTrigger aria-label="Voice">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={DEFAULT}>Agent default ({voiceLabel(settings.voice)})</SelectItem>
-              {VOICES.map((v) => (
-                <SelectItem key={v.value} value={v.value}>
-                  {v.label} <span className="text-muted-foreground">· {v.gender}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <Field label="Voice provider">
+          <ProviderSelect
+            value={draft.ttsProvider}
+            service={service}
+            allowDefault
+            defaultLabel={`Agent default (${providerLabel(settings.ttsProvider)})`}
+            onChange={(p) =>
+              setDraft((d) => ({ ...d, ttsProvider: p, voice: p === "sarvam" ? "priya" : null }))
+            }
+          />
         </Field>
       </div>
+      {draft.ttsProvider ? (
+        <Field label="Voice">
+          <VoicePicker
+            projectRef={projectRef}
+            provider={draft.ttsProvider}
+            value={draft.voice ?? ""}
+            onChange={(v) => set("voice", v)}
+          />
+        </Field>
+      ) : (
+        <p className="text-muted-foreground -mt-2 text-xs">
+          Uses the agent&apos;s voice:{" "}
+          <VoiceName
+            projectRef={projectRef}
+            provider={settings.ttsProvider}
+            voice={settings.voice}
+          />
+          .
+        </p>
+      )}
 
       <Field
         label="Opening line (optional)"

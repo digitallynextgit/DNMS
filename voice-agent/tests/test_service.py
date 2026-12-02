@@ -43,16 +43,32 @@ def settings(tmp_path, **overrides):
 class FakeServers:
     """Plivo and DNMS behind one httpx mock transport, recording every request."""
 
-    def __init__(self, plivo_status=202, anthropic_status=200, tunnel_up=True):
+    def __init__(self, plivo_status=202, anthropic_status=200, tunnel_up=True, eleven_status=200):
         self.plivo_status = plivo_status
         self.anthropic_status = anthropic_status
         self.tunnel_up = tunnel_up
+        self.eleven_status = eleven_status
         self.requests: list[httpx.Request] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.host == "api.anthropic.com":
             return httpx.Response(self.anthropic_status, json={"data": []})
+        if request.url.host == "api.elevenlabs.io":
+            return httpx.Response(
+                self.eleven_status,
+                json={
+                    "voices": [
+                        {
+                            "voice_id": "voice123",
+                            "name": "Aanya",
+                            "category": "premade",
+                            "labels": {"gender": "female", "accent": "indian"},
+                            "preview_url": "https://x/preview.mp3",
+                        }
+                    ]
+                },
+            )
         if request.url.host == "agent.example.ngrok.app" and request.url.path == "/ping":
             if not self.tunnel_up:
                 return httpx.Response(404, text="ERR_NGROK_3200 endpoint offline")
@@ -202,6 +218,58 @@ async def test_public_link_check_reads_our_own_ping(tmp_path):
         ).public_link_ok()
         is None
     )
+
+
+async def test_an_elevenlabs_voice_needs_a_working_key(tmp_path):
+    no_key = CallService(settings(tmp_path, elevenlabs_api_key=None), FakeServers().client())
+    res = await no_key.start(body(ttsProvider="elevenlabs", voice="voice123"))
+    assert res["reason"] == "voice_provider_not_ready" and "isn't set" in res["error"]
+
+    rejected = CallService(
+        settings(tmp_path, elevenlabs_api_key="el-key"), FakeServers(eleven_status=401).client()
+    )
+    res = await rejected.start(body(ttsProvider="elevenlabs", voice="voice123"))
+    assert res["reason"] == "voice_provider_not_ready" and "rejected" in res["error"]
+
+    fakes = FakeServers()
+    ok = CallService(settings(tmp_path, elevenlabs_api_key="el-key"), fakes.client())
+    res = await ok.start(body(ttsProvider="elevenlabs", voice="voice123"))
+    assert res["status"] == "dialing"
+    session = ok.registry.get(res["ref"])
+    assert session.request.tts_provider == "elevenlabs" and session.request.voice == "voice123"
+    # A Sarvam call never depends on the ElevenLabs key.
+    assert (await no_key.start(body()))["status"] == "dialing"
+
+
+async def test_voices_lists_the_accounts_elevenlabs_voices(tmp_path):
+    svc = CallService(settings(tmp_path, elevenlabs_api_key="el-key"), FakeServers().client())
+    data = await svc.voices("elevenlabs")
+    assert data["voices"] == [
+        {
+            "id": "voice123",
+            "name": "Aanya",
+            "category": "premade",
+            "gender": "female",
+            "accent": "indian",
+            "age": None,
+            "description": None,
+            "previewUrl": "https://x/preview.mp3",
+        }
+    ]
+    none = CallService(settings(tmp_path, elevenlabs_api_key=None), FakeServers().client())
+    assert "isn't set" in (await none.voices("elevenlabs"))["error"]
+
+
+def test_build_tts_picks_the_provider(tmp_path):
+    from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
+    from pipecat.services.sarvam.tts import SarvamTTSService
+    from pipecat.transcriptions.language import Language
+
+    from pipeline import build_tts
+
+    s = settings(tmp_path, elevenlabs_api_key="el-key")
+    assert isinstance(build_tts(s, "elevenlabs", "voice123", Language.EN_IN), ElevenLabsTTSService)
+    assert isinstance(build_tts(s, "sarvam", "priya", Language.EN_IN), SarvamTTSService)
 
 
 async def test_not_ready_without_plivo(tmp_path):

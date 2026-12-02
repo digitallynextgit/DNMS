@@ -2573,7 +2573,9 @@ model ProjectVoiceAgent {
   agentName         String?  @map("agent_name")
   /// Who it calls for. Null = the project's name.
   brandName         String?  @map("brand_name")
-  /// A Sarvam bulbul:v3 voice (features/voice-agent/lib/voice-options.ts).
+  /// Who speaks: "sarvam" (bulbul:v3) or "elevenlabs".
+  ttsProvider       String   @default("sarvam") @map("tts_provider")
+  /// A Sarvam voice name (features/voice-agent/lib/voice-options.ts), or an ElevenLabs voice id.
   voice             String   @default("priya") @map("voice")
   /// BCP-47, e.g. en-IN or hi-IN. Scripts may override it.
   language          String   @default("en-IN") @map("language")
@@ -2609,8 +2611,9 @@ model VoiceScript {
   name         String   @map("name")
   /// SALES | FOLLOW_UP | FEEDBACK | REMINDER | CUSTOM
   purpose      String   @default("CUSTOM") @map("purpose")
-  /// Null = the agent's language / voice.
+  /// Null = the agent's language. ttsProvider + voice null = the agent's voice.
   language     String?  @map("language")
+  ttsProvider  String?  @map("tts_provider")
   voice        String?  @map("voice")
   /// Said word for word as the first thing after the greeting. Null = the agent opens in its own words.
   openingLine  String?  @map("opening_line") @db.Text

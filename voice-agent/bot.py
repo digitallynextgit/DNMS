@@ -57,6 +57,7 @@ async def bot(runner_args: RunnerArguments):
             mode="test",
             language=settings.demo_language,
             voice=settings.demo_voice,
+            tts_provider=settings.demo_tts_provider,
             instruction=instruction,
             outcomes=(
                 "converted",

@@ -41,8 +41,52 @@ export const DAYS = [
   { value: 0, label: "Sun" },
 ] as const
 
+/** Who speaks the agent's words. Listening is always Sarvam. */
+export const TTS_PROVIDERS = [
+  { value: "sarvam", label: "Sarvam (bulbul v3)" },
+  { value: "elevenlabs", label: "ElevenLabs (Flash v2.5)" },
+] as const
+export type TtsProvider = (typeof TTS_PROVIDERS)[number]["value"]
+
+export function isTtsProvider(v: unknown): v is TtsProvider {
+  return typeof v === "string" && TTS_PROVIDERS.some((p) => p.value === v)
+}
+
+export function providerLabel(v: string | null | undefined): string {
+  return TTS_PROVIDERS.find((p) => p.value === v)?.label ?? v ?? ""
+}
+
+/** A Sarvam voice name. */
 export function isVoice(v: unknown): v is string {
   return typeof v === "string" && VOICES.some((x) => x.value === v)
+}
+
+/** ElevenLabs voice ids are short opaque strings, e.g. "21m00Tcm4TlvDq8ikWAM". */
+export function isElevenLabsVoiceId(v: unknown): v is string {
+  return typeof v === "string" && /^[A-Za-z0-9_-]{8,60}$/.test(v)
+}
+
+/** Whether `voice` is a voice the provider can speak with. */
+export function voiceFitsProvider(provider: string, voice: string): boolean {
+  return provider === "elevenlabs" ? isElevenLabsVoiceId(voice) : isVoice(voice)
+}
+
+/**
+ * Who speaks on a call: the script's own provider and voice when it sets one, else the agent's.
+ * (A script voice without a provider is an older Sarvam choice, used only while the agent is on
+ * Sarvam too.)
+ */
+export function callVoice(
+  agent: { ttsProvider: string; voice: string },
+  script: { ttsProvider: string | null; voice: string | null },
+): { ttsProvider: string; voice: string } {
+  if (script.ttsProvider && script.voice) {
+    return { ttsProvider: script.ttsProvider, voice: script.voice }
+  }
+  if (script.voice && agent.ttsProvider === "sarvam" && isVoice(script.voice)) {
+    return { ttsProvider: "sarvam", voice: script.voice }
+  }
+  return { ttsProvider: agent.ttsProvider, voice: agent.voice }
 }
 
 export function isLanguage(v: unknown): v is string {

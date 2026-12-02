@@ -15,6 +15,9 @@ export interface VoiceAgentSettings {
   enabled: boolean
   agentName: string | null
   brandName: string | null
+  /** "sarvam" or "elevenlabs". */
+  ttsProvider: string
+  /** A Sarvam voice name, or an ElevenLabs voice id. */
   voice: string
   language: string
   discloseAi: boolean
@@ -34,6 +37,7 @@ export interface VoiceScript {
   name: string
   purpose: string
   language: string | null
+  ttsProvider: string | null
   voice: string | null
   openingLine: string | null
   body: string
@@ -99,7 +103,21 @@ export interface VoiceServiceStatus {
   /** The public link Plivo calls (the ngrok URL locally), and whether it answers. */
   publicUrl: string | null
   publicUrlOk: boolean | null
+  /** Whether each voice provider is usable on the service: ok | missing (no key) | invalid. */
+  ttsProviders: Record<string, "ok" | "missing" | "invalid">
   error: string | null
+}
+
+/** A voice the agent can speak with (ElevenLabs: the account's voices). */
+export interface ProviderVoice {
+  id: string
+  name: string
+  category: string | null
+  gender: string | null
+  accent: string | null
+  age: string | null
+  description: string | null
+  previewUrl: string | null
 }
 
 export interface VoiceAgentStats {

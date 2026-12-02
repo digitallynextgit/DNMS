@@ -16,7 +16,7 @@ import { callRefusal } from "../lib/call-rules"
 import { MAX_BULK_CONTACTS, parseContactLines } from "../lib/contact-lines"
 import { DEFAULT_VOICE_AGENT, STALE_CALL_GRACE_MIN } from "../lib/defaults"
 import { buildInstruction } from "../lib/instruction"
-import { allOutcomes, normalisePhone, scriptOutcomes } from "../lib/voice-options"
+import { allOutcomes, callVoice, normalisePhone, scriptOutcomes } from "../lib/voice-options"
 import {
   placeCallSchema,
   voiceAgentSettingsSchema,
@@ -26,12 +26,13 @@ import {
   voiceScriptSchema,
 } from "../schemas/voice-agent.schema"
 import type { PlaceCallResult, VoiceAgentSettings, VoiceCallStatus } from "../types"
-import { dial, resultUrl, serviceStatus } from "./agent-client"
+import { dial, providerVoices, resultUrl, serviceStatus } from "./agent-client"
 
 const SETTINGS_SELECT = {
   enabled: true,
   agentName: true,
   brandName: true,
+  ttsProvider: true,
   voice: true,
   language: true,
   discloseAi: true,
@@ -235,7 +236,19 @@ function scriptData(body: unknown) {
     ...input,
     openingLine: input.openingLine || null,
     outcomes: scriptOutcomes(input.outcomes),
+    // No provider = the agent's voice; a lone voice is kept only as an older Sarvam override.
+    voice: input.voice || null,
   }
+}
+
+/** The voices a provider offers, for the voice pickers (ElevenLabs: the account's voices). */
+export async function listProviderVoices(provider: string): Promise<ActionResult<unknown>> {
+  return runAction(async () => {
+    if (provider !== "elevenlabs")
+      return fail("Only ElevenLabs voices are listed here", undefined, 422)
+    const { voices, error } = await providerVoices(provider)
+    return ok({ voices, error })
+  })
 }
 
 export async function createVoiceScript(
@@ -582,12 +595,14 @@ export async function placeVoiceCall(
     })
 
     const language = s.language ?? agent.language
+    const { ttsProvider, voice } = callVoice(agent, s)
     const result = await dial({
       to,
       name: call.name,
       mode: input.mode === "REAL" ? "real" : "test",
       language,
-      voice: s.voice ?? agent.voice,
+      ttsProvider,
+      voice,
       instruction: buildInstruction({
         agentName: agent.agentName,
         brandName: agent.brandName || project.name,

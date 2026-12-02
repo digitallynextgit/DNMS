@@ -30,6 +30,9 @@ class Settings:
     anthropic_model: str
     sarvam_api_key: str | None
     sarvam_stt_mode: str
+    elevenlabs_api_key: str | None
+    """Optional second voice provider (DNMS picks it per project or script)."""
+    elevenlabs_model: str
 
     plivo_auth_id: str | None
     plivo_auth_token: str | None
@@ -51,6 +54,7 @@ class Settings:
     demo_instruction_file: Path | None
     demo_language: str
     demo_voice: str
+    demo_tts_provider: str
     data_dir: Path
 
     @property
@@ -82,6 +86,8 @@ def load_settings() -> Settings:
         anthropic_model=_get("ANTHROPIC_MODEL", "claude-haiku-5-5") or "claude-haiku-5-5",
         sarvam_api_key=_get("SARVAM_API_KEY"),
         sarvam_stt_mode=_get("SARVAM_STT_MODE", "transcribe") or "transcribe",
+        elevenlabs_api_key=_get("ELEVENLABS_API_KEY"),
+        elevenlabs_model=_get("ELEVENLABS_MODEL", "eleven_flash_v2_5") or "eleven_flash_v2_5",
         plivo_auth_id=_get("PLIVO_AUTH_ID"),
         plivo_auth_token=_get("PLIVO_AUTH_TOKEN"),
         plivo_from_number=_get("PLIVO_FROM_NUMBER"),
@@ -95,5 +101,6 @@ def load_settings() -> Settings:
         demo_instruction_file=(AGENT_DIR / demo) if demo else None,
         demo_language=_get("DEMO_LANGUAGE", "en-IN") or "en-IN",
         demo_voice=_get("DEMO_VOICE", "priya") or "priya",
+        demo_tts_provider=_get("DEMO_TTS_PROVIDER", "sarvam") or "sarvam",
         data_dir=Path(_get("DATA_DIR") or AGENT_DIR / "data"),
     )

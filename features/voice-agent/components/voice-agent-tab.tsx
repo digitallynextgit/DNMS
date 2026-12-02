@@ -266,6 +266,7 @@ export function VoiceAgentTab({
             projectRef={projectRef}
             projectName={data.projectName}
             settings={settings}
+            service={data.service}
             scripts={data.scripts}
             onCall={(scriptId) => setCalling({ scriptId })}
           />

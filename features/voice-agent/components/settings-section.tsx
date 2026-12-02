@@ -20,9 +20,16 @@ import { cn } from "@/lib/utils"
 
 import { useSaveVoiceSettings } from "../hooks/use-voice-agent"
 import { parseClock } from "../lib/call-window"
-import { DAYS, LANGUAGES, VOICES, formatPhone, normalisePhone } from "../lib/voice-options"
+import {
+  DAYS,
+  LANGUAGES,
+  formatPhone,
+  normalisePhone,
+  voiceFitsProvider,
+} from "../lib/voice-options"
 import type { VoiceAgentSettings, VoiceServiceStatus } from "../types"
 import { ServiceChecklist } from "./service-checklist"
+import { ProviderSelect, VoicePicker } from "./voice-picker"
 import { Field, ToggleRow } from "./voice-ui"
 
 function Section({
@@ -80,12 +87,14 @@ export function SettingsSection({
     parseClock(draft.callWindowStart) === null ||
     parseClock(draft.callWindowEnd) === null ||
     parseClock(draft.callWindowEnd)! <= parseClock(draft.callWindowStart)!
+  const voiceBad = !voiceFitsProvider(draft.ttsProvider, draft.voice)
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(settings))
 
   const submit = () => {
     const { testNumbersText: _t, ...rest } = draft
     save.mutate({
       ...rest,
+      ttsProvider: rest.ttsProvider === "elevenlabs" ? "elevenlabs" : "sarvam",
       agentName: rest.agentName?.trim() || null,
       brandName: rest.brandName?.trim() || null,
       testNumbers: testLines,
@@ -132,19 +141,30 @@ export function SettingsSection({
               onChange={(e) => set("brandName", e.target.value)}
             />
           </Field>
+          <Field
+            label="Voice provider"
+            hint="Who speaks. Listening is always Sarvam. ElevenLabs sounds more human."
+          >
+            <ProviderSelect
+              value={draft.ttsProvider}
+              service={service}
+              onChange={(p) =>
+                setDraft((d) => ({
+                  ...d,
+                  ttsProvider: p,
+                  // A Sarvam name isn't an ElevenLabs id (and back): pick again for the new one.
+                  voice: p === "sarvam" ? "priya" : "",
+                }))
+              }
+            />
+          </Field>
           <Field label="Voice">
-            <Select value={draft.voice} onValueChange={(v) => set("voice", v)}>
-              <SelectTrigger aria-label="Voice">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {VOICES.map((v) => (
-                  <SelectItem key={v.value} value={v.value}>
-                    {v.label} <span className="text-muted-foreground">· {v.gender}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <VoicePicker
+              projectRef={projectRef}
+              provider={draft.ttsProvider}
+              value={draft.voice}
+              onChange={(v) => set("voice", v)}
+            />
           </Field>
           <Field label="Language">
             <Select value={draft.language} onValueChange={(v) => set("language", v)}>
@@ -306,7 +326,9 @@ export function SettingsSection({
         ) : null}
         <Button
           onClick={submit}
-          disabled={save.isPending || !!badTest || windowBad || (!dirty && settings.saved)}
+          disabled={
+            save.isPending || !!badTest || windowBad || voiceBad || (!dirty && settings.saved)
+          }
         >
           {save.isPending ? "Saving..." : "Save settings"}
         </Button>

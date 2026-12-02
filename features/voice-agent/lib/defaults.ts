@@ -7,6 +7,7 @@ export const DEFAULT_VOICE_AGENT: VoiceAgentSettings = {
   enabled: false,
   agentName: null,
   brandName: null,
+  ttsProvider: "sarvam",
   voice: "priya",
   language: "en-IN",
   discloseAi: true,

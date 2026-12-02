@@ -4,7 +4,86 @@ import { callRefusal, type CallRuleInput } from "./call-rules"
 import { insideCallWindow, istNow, parseClock } from "./call-window"
 import { parseContactLines } from "./contact-lines"
 import { buildInstruction } from "./instruction"
-import { allOutcomes, normaliseOutcome, normalisePhone, scriptOutcomes } from "./voice-options"
+import {
+  allOutcomes,
+  callVoice,
+  normaliseOutcome,
+  normalisePhone,
+  scriptOutcomes,
+  voiceFitsProvider,
+} from "./voice-options"
+import { voiceAgentSettingsSchema, voiceScriptSchema } from "../schemas/voice-agent.schema"
+
+describe("voice providers", () => {
+  it("knows which voices belong to which provider", () => {
+    expect(voiceFitsProvider("sarvam", "priya")).toBe(true)
+    expect(voiceFitsProvider("sarvam", "21m00Tcm4TlvDq8ikWAM")).toBe(false)
+    expect(voiceFitsProvider("elevenlabs", "21m00Tcm4TlvDq8ikWAM")).toBe(true)
+    expect(voiceFitsProvider("elevenlabs", "")).toBe(false)
+  })
+  it("uses the script's own voice, else the agent's", () => {
+    const sarvamAgent = { ttsProvider: "sarvam", voice: "priya" }
+    const elevenAgent = { ttsProvider: "elevenlabs", voice: "21m00Tcm4TlvDq8ikWAM" }
+    expect(callVoice(sarvamAgent, { ttsProvider: null, voice: null })).toEqual(sarvamAgent)
+    expect(callVoice(elevenAgent, { ttsProvider: null, voice: null })).toEqual(elevenAgent)
+    expect(
+      callVoice(sarvamAgent, { ttsProvider: "elevenlabs", voice: "pNInz6obpgDQGcFmaJgB" }),
+    ).toEqual({ ttsProvider: "elevenlabs", voice: "pNInz6obpgDQGcFmaJgB" })
+    // An older script's Sarvam voice applies only while the agent is on Sarvam.
+    expect(callVoice(sarvamAgent, { ttsProvider: null, voice: "rahul" })).toEqual({
+      ttsProvider: "sarvam",
+      voice: "rahul",
+    })
+    expect(callVoice(elevenAgent, { ttsProvider: null, voice: "rahul" })).toEqual(elevenAgent)
+  })
+  it("refuses a voice that doesn't fit the chosen provider", () => {
+    const settings = {
+      enabled: true,
+      agentName: "Riya",
+      brandName: null,
+      ttsProvider: "elevenlabs" as const,
+      voice: "priya",
+      language: "en-IN",
+      discloseAi: true,
+      callWindowStart: "10:00",
+      callWindowEnd: "19:00",
+      callDays: [1],
+      maxCallMinutes: 5,
+      ringTimeoutSecs: 30,
+      maxRealAttempts: 2,
+      testNumbers: [],
+      realCallsArmed: false,
+    }
+    expect(voiceAgentSettingsSchema.safeParse(settings).success).toBe(false)
+    expect(
+      voiceAgentSettingsSchema.safeParse({ ...settings, voice: "21m00Tcm4TlvDq8ikWAM" }).success,
+    ).toBe(true)
+    const script = {
+      name: "Test",
+      purpose: "SALES",
+      language: null,
+      openingLine: null,
+      body: "Twenty characters or more of script.",
+      outcomes: [],
+      takeMessages: false,
+      realAllowed: false,
+      isActive: true,
+    }
+    expect(voiceScriptSchema.safeParse({ ...script, ttsProvider: null, voice: null }).success).toBe(
+      true,
+    )
+    expect(
+      voiceScriptSchema.safeParse({ ...script, ttsProvider: "elevenlabs", voice: null }).success,
+    ).toBe(false)
+    expect(
+      voiceScriptSchema.safeParse({
+        ...script,
+        ttsProvider: "elevenlabs",
+        voice: "21m00Tcm4TlvDq8ikWAM",
+      }).success,
+    ).toBe(true)
+  })
+})
 
 describe("normalisePhone", () => {
   it("turns Indian numbers in any common form into E.164", () => {

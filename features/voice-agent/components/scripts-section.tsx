@@ -11,24 +11,27 @@ import { cn } from "@/lib/utils"
 import { useDeleteVoiceScript } from "../hooks/use-voice-agent"
 import {
   PURPOSES,
+  callVoice,
   languageLabel,
   outcomeLabel,
   scriptOutcomes,
-  voiceLabel,
 } from "../lib/voice-options"
-import type { VoiceAgentSettings, VoiceScript } from "../types"
+import type { VoiceAgentSettings, VoiceScript, VoiceServiceStatus } from "../types"
 import { ScriptDialog } from "./script-dialog"
+import { VoiceName } from "./voice-picker"
 
 export function ScriptsSection({
   projectRef,
   projectName,
   settings,
+  service,
   scripts,
   onCall,
 }: {
   projectRef: string
   projectName: string
   settings: VoiceAgentSettings
+  service: VoiceServiceStatus
   scripts: VoiceScript[]
   /** Opens "New call" with this script picked. */
   onCall: (scriptId: string) => void
@@ -36,6 +39,11 @@ export function ScriptsSection({
   const [editing, setEditing] = React.useState<VoiceScript | "new" | null>(null)
   const [removing, setRemoving] = React.useState<VoiceScript | null>(null)
   const remove = useDeleteVoiceScript(projectRef)
+  // The voice a call on this script really uses (its own, or the agent's).
+  const voiceOf = (s: VoiceScript) => {
+    const v = callVoice(settings, s)
+    return { provider: v.ttsProvider, voice: v.voice }
+  }
 
   return (
     <div className="space-y-3">
@@ -78,7 +86,7 @@ export function ScriptsSection({
                     <p className="text-muted-foreground text-xs">
                       {PURPOSES[s.purpose as keyof typeof PURPOSES]?.label ?? s.purpose} ·{" "}
                       {languageLabel(s.language ?? settings.language)} ·{" "}
-                      {voiceLabel(s.voice ?? settings.voice)}
+                      <VoiceName projectRef={projectRef} {...voiceOf(s)} />
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-1">
@@ -167,6 +175,7 @@ export function ScriptsSection({
           projectRef={projectRef}
           projectName={projectName}
           settings={settings}
+          service={service}
           script={editing === "new" ? null : editing}
           open
           onOpenChange={(open) => !open && setEditing(null)}

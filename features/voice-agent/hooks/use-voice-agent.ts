@@ -7,6 +7,7 @@ import { mutationWithToast } from "@/lib/query/mutation-with-toast"
 
 import type {
   PlaceCallResult,
+  ProviderVoice,
   VoiceAgentOverview,
   VoiceAgentSettings,
   VoiceCallDetail,
@@ -65,6 +66,21 @@ export function useVoiceCalls(
       ).data,
     enabled,
     placeholderData: keepPreviousData,
+  })
+}
+
+/** The account's ElevenLabs voices (via the voice agent service), for the voice pickers. */
+export function useProviderVoices(projectRef: string, provider: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...voiceAgentKey(projectRef), "voices", provider],
+    queryFn: async () =>
+      (
+        await apiFetch<Envelope<{ voices: ProviderVoice[]; error: string | null }>>(
+          `${base(projectRef)}/voices?provider=${encodeURIComponent(provider)}`,
+        )
+      ).data,
+    enabled: enabled && provider === "elevenlabs",
+    staleTime: 10 * 60_000,
   })
 }
 

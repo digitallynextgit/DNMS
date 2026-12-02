@@ -1,6 +1,12 @@
 import { z } from "zod"
 
-import { isLanguage, isPurpose, isVoice, normalisePhone } from "../lib/voice-options"
+import {
+  isLanguage,
+  isPurpose,
+  isVoice,
+  normalisePhone,
+  voiceFitsProvider,
+} from "../lib/voice-options"
 import { parseClock } from "../lib/call-window"
 
 const clock = z
@@ -21,7 +27,8 @@ export const voiceAgentSettingsSchema = z
     enabled: z.boolean(),
     agentName: z.string().trim().max(40).nullable(),
     brandName: z.string().trim().max(80).nullable(),
-    voice: z.string().refine(isVoice, "Pick a voice"),
+    ttsProvider: z.enum(["sarvam", "elevenlabs"]).default("sarvam"),
+    voice: z.string().trim().min(1, "Pick a voice").max(60),
     language: z.string().refine(isLanguage, "Pick a language"),
     discloseAi: z.boolean(),
     callWindowStart: clock,
@@ -37,24 +44,38 @@ export const voiceAgentSettingsSchema = z
     message: "Calling hours must end after they start",
     path: ["callWindowEnd"],
   })
+  .refine((v) => voiceFitsProvider(v.ttsProvider, v.voice), {
+    message: "Pick a voice for this provider",
+    path: ["voice"],
+  })
 export type VoiceAgentSettingsInput = z.input<typeof voiceAgentSettingsSchema>
 
-export const voiceScriptSchema = z.object({
-  name: z.string().trim().min(2, "Give the script a name").max(80),
-  purpose: z.string().refine(isPurpose, "Pick a purpose"),
-  language: z.string().refine(isLanguage, "Pick a language").nullable(),
-  voice: z.string().refine(isVoice, "Pick a voice").nullable(),
-  openingLine: z.string().trim().max(400).nullable(),
-  body: z
-    .string()
-    .trim()
-    .min(20, "Write what the agent should say (at least a few lines)")
-    .max(8000),
-  outcomes: z.array(z.string().trim().max(40)).max(12),
-  takeMessages: z.boolean(),
-  realAllowed: z.boolean(),
-  isActive: z.boolean(),
-})
+export const voiceScriptSchema = z
+  .object({
+    name: z.string().trim().min(2, "Give the script a name").max(80),
+    purpose: z.string().refine(isPurpose, "Pick a purpose"),
+    language: z.string().refine(isLanguage, "Pick a language").nullable(),
+    /** Null (with voice null, or a Sarvam voice for older scripts) = the agent's voice. */
+    ttsProvider: z.enum(["sarvam", "elevenlabs"]).nullable().default(null),
+    voice: z.string().trim().max(60).nullable(),
+    openingLine: z.string().trim().max(400).nullable(),
+    body: z
+      .string()
+      .trim()
+      .min(20, "Write what the agent should say (at least a few lines)")
+      .max(8000),
+    outcomes: z.array(z.string().trim().max(40)).max(12),
+    takeMessages: z.boolean(),
+    realAllowed: z.boolean(),
+    isActive: z.boolean(),
+  })
+  .refine(
+    (v) =>
+      v.ttsProvider
+        ? !!v.voice && voiceFitsProvider(v.ttsProvider, v.voice)
+        : !v.voice || isVoice(v.voice),
+    { message: "Pick a voice for this provider", path: ["voice"] },
+  )
 export type VoiceScriptInput = z.input<typeof voiceScriptSchema>
 
 export const voiceContactSchema = z.object({

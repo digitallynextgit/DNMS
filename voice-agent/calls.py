@@ -42,6 +42,7 @@ from tools import CallResources
 RESULT_POST_ATTEMPTS = 4
 KEY_CHECK_TTL_SECS = 300
 LINK_CHECK_TTL_SECS = 60
+ELEVENLABS_VOICES_URL = "https://api.elevenlabs.io/v2/voices"
 PING_NAME = "dnms-voice-agent"
 
 
@@ -52,7 +53,9 @@ class StartCall(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     mode: Literal["test", "real"] = "test"
     language: str = Field(default="en-IN", max_length=10)
-    voice: str = Field(default="priya", max_length=30)
+    ttsProvider: Literal["sarvam", "elevenlabs"] = "sarvam"
+    voice: str = Field(default="priya", min_length=1, max_length=60)
+    """A Sarvam voice name, or an ElevenLabs voice id."""
     instruction: str = Field(min_length=50, max_length=40_000)
     outcomes: list[str] = Field(min_length=1, max_length=20)
     takeMessages: bool = False
@@ -77,6 +80,7 @@ class CallService:
         self.log = log or CallLog(settings.data_dir)
         self._key_check: tuple[float, list[str]] | None = None
         self._link_check: tuple[float, bool] | None = None
+        self._eleven_check: tuple[float, str] | None = None
 
     def public_url(self, path: str) -> str:
         return f"{self.settings.public_base_url}{path}"
@@ -134,6 +138,63 @@ class CallService:
         self._link_check = (now, ok)
         return ok
 
+    async def elevenlabs_state(self) -> str:
+        """'ok', 'missing' (no key) or 'invalid' (ElevenLabs rejects it). Cached for 5 minutes.
+        Only calls that use an ElevenLabs voice depend on it."""
+        key = self.settings.elevenlabs_api_key
+        if not key:
+            return "missing"
+        now = time.time()
+        if self._eleven_check and now - self._eleven_check[0] < KEY_CHECK_TTL_SECS:
+            return self._eleven_check[1]
+        state = "ok"
+        try:
+            res = await self.http.get(
+                ELEVENLABS_VOICES_URL, headers={"xi-api-key": key}, params={"page_size": 1}
+            )
+            if res.status_code in (401, 403):
+                state = "invalid"
+        except httpx.HTTPError as e:
+            logger.warning(f"Couldn't check the ElevenLabs key: {e}")
+        self._eleven_check = (now, state)
+        return state
+
+    async def voices(self, provider: str) -> dict[str, Any]:
+        """The voices this account can speak with, for DNMS's voice pickers."""
+        if provider != "elevenlabs":
+            return {"provider": provider, "voices": []}
+        key = self.settings.elevenlabs_api_key
+        if not key:
+            return {"provider": provider, "voices": [], "error": "ELEVENLABS_API_KEY isn't set"}
+        try:
+            res = await self.http.get(
+                ELEVENLABS_VOICES_URL, headers={"xi-api-key": key}, params={"page_size": 100}
+            )
+        except httpx.HTTPError as e:
+            return {"provider": provider, "voices": [], "error": f"ElevenLabs unreachable: {e}"}
+        if res.status_code >= 400:
+            return {
+                "provider": provider,
+                "voices": [],
+                "error": f"ElevenLabs answered {res.status_code}",
+            }
+        voices = []
+        for v in res.json().get("voices", []):
+            labels = v.get("labels") or {}
+            voices.append(
+                {
+                    "id": v.get("voice_id"),
+                    "name": v.get("name"),
+                    "category": v.get("category"),
+                    "gender": labels.get("gender"),
+                    "accent": labels.get("accent"),
+                    "age": labels.get("age"),
+                    "description": labels.get("description") or labels.get("descriptive"),
+                    "previewUrl": v.get("preview_url"),
+                }
+            )
+        return {"provider": provider, "voices": [v for v in voices if v["id"]]}
+
     async def problems(self) -> list[str]:
         """Everything that would make a call fail or go silent, for /health and before dialling."""
         problems = list(await self.key_problems())
@@ -155,12 +216,23 @@ class CallService:
             return {"status": "failed", "reason": "result_url_not_allowed"}
         if len(self.registry.active()) >= self.settings.max_active_calls:
             return {"status": "skipped", "reason": "too_many_calls"}
+        if body.ttsProvider == "elevenlabs":
+            state = await self.elevenlabs_state()
+            if state != "ok":
+                return {
+                    "status": "failed",
+                    "reason": "voice_provider_not_ready",
+                    "error": "ELEVENLABS_API_KEY isn't set on the voice agent"
+                    if state == "missing"
+                    else "ElevenLabs rejected ELEVENLABS_API_KEY (invalid or revoked)",
+                }
 
         request = CallRequest(
             to=body.to,
             name=body.name.strip(),
             mode=body.mode,
             language=body.language,
+            tts_provider=body.ttsProvider,
             voice=body.voice,
             instruction=body.instruction,
             outcomes=tuple(dict.fromkeys(o.strip() for o in body.outcomes if o.strip())),
@@ -371,19 +443,39 @@ async def health() -> dict[str, Any]:
         "activeCalls": len(service().registry.active()),
         "missing": s.missing_for_calls(),
         "problems": await service().problems(),
+        # Voice providers this service can speak with: ok | missing | invalid.
+        "ttsProviders": {
+            "sarvam": "ok" if s.sarvam_api_key else "missing",
+            "elevenlabs": await service().elevenlabs_state(),
+        },
     }
 
 
-@router.post("/calls")
-async def start_call(body: StartCall, authorization: str = Header(default="")) -> dict[str, Any]:
-    """Called by DNMS. Answers at once; the result is posted to resultUrl when the call ends."""
+def require_key(authorization: str) -> None:
+    """DNMS's shared key (VOICE_AGENT_API_KEY) as a Bearer token."""
     expected = service().settings.api_key
     if not expected:
         raise HTTPException(503, "VOICE_AGENT_API_KEY is not set.")
     token = authorization.removeprefix("Bearer ").strip()
     if not secrets.compare_digest(token.encode(), expected.encode()):
         raise HTTPException(401, "unauthorized")
+
+
+@router.post("/calls")
+async def start_call(body: StartCall, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Called by DNMS. Answers at once; the result is posted to resultUrl when the call ends."""
+    require_key(authorization)
     return await service().start(body)
+
+
+@router.get("/voices")
+async def list_voices(
+    provider: Literal["sarvam", "elevenlabs"] = "elevenlabs",
+    authorization: str = Header(default=""),
+) -> dict[str, Any]:
+    """The voices DNMS can offer for a provider (ElevenLabs: the ones this account can use)."""
+    require_key(authorization)
+    return await service().voices(provider)
 
 
 @router.post("/plivo/answer/{ref}")

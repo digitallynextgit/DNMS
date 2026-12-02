@@ -16,8 +16,10 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.services.anthropic.llm import AnthropicLLMService
+from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
 from pipecat.services.sarvam.stt import SarvamSTTService
 from pipecat.services.sarvam.tts import SarvamTTSService
+from pipecat.services.tts_service import TTSService
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import (
@@ -74,9 +76,32 @@ def user_aggregator_params() -> LLMUserAggregatorParams:
     )
 
 
+def build_tts(settings: Settings, provider: str, voice: str, lang: Language) -> TTSService:
+    """The voice: Sarvam (bulbul v3) by default, or ElevenLabs when the project picks it."""
+    if provider == "elevenlabs":
+        return ElevenLabsTTSService(
+            api_key=settings.elevenlabs_api_key or "",
+            settings=ElevenLabsTTSService.Settings(
+                voice=voice,
+                model=settings.elevenlabs_model,
+                # Only Hindi is pinned: for English the model follows what it's given, so
+                # Hinglish lines keep their Hindi words.
+                language=Language.HI if lang == Language.HI_IN else None,
+            ),
+        )
+    return SarvamTTSService(
+        api_key=settings.sarvam_api_key or "",
+        settings=SarvamTTSService.Settings(model="bulbul:v3", voice=voice, language=lang),
+    )
+
+
 def build_services(
-    settings: Settings, instruction: str, language_code: str, voice: str
-) -> tuple[SarvamSTTService, SarvamTTSService, AnthropicLLMService]:
+    settings: Settings,
+    instruction: str,
+    language_code: str,
+    voice: str,
+    tts_provider: str = "sarvam",
+) -> tuple[SarvamSTTService, TTSService, AnthropicLLMService]:
     """Speech-to-text, text-to-speech and the LLM for one call."""
     lang = language(language_code)
     stt = SarvamSTTService(
@@ -84,10 +109,7 @@ def build_services(
         mode=settings.sarvam_stt_mode,  # type: ignore[arg-type]
         settings=SarvamSTTService.Settings(language=lang),
     )
-    tts = SarvamTTSService(
-        api_key=settings.sarvam_api_key or "",
-        settings=SarvamTTSService.Settings(model="bulbul:v3", voice=voice, language=lang),
-    )
+    tts = build_tts(settings, tts_provider, voice, lang)
     llm = AnthropicLLMService(
         api_key=settings.anthropic_api_key or "",
         settings=AnthropicLLMService.Settings(
@@ -113,9 +135,13 @@ async def run_bot(
     """Runs one conversation until the call ends. The outcome is left on resources.session."""
     session = resources.session
     req = session.request
-    logger.info(f"Starting call {session.ref} ({req.mode}, {req.language}, {req.voice})")
+    logger.info(
+        f"Starting call {session.ref} ({req.mode}, {req.language}, {req.tts_provider}:{req.voice})"
+    )
 
-    stt, tts, llm = build_services(settings, req.instruction, req.language, req.voice)
+    stt, tts, llm = build_services(
+        settings, req.instruction, req.language, req.voice, req.tts_provider
+    )
     context = LLMContext(
         tools=ToolsSchema(standard_tools=build_tools(req.outcomes, req.take_messages))
     )
