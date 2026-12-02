@@ -9,6 +9,7 @@ import { CustomThemeApplier } from "./custom-theme-applier"
 import { ExtensionHydrationFilter } from "./extension-hydration-filter"
 import { Toaster } from "sonner"
 import { isMarketingPath } from "@/lib/marketing-routes"
+import { TooltipProvider } from "@/components/ui/tooltip"
 
 export function Providers({
   children,
@@ -34,7 +35,9 @@ export function Providers({
       >
         <CustomThemeApplier />
         <QueryProvider>
-          {children}
+          {/* Every Radix Tooltip needs a provider above it, or it throws and takes the page down
+              with it. Areas that want their own delay still wrap theirs in a closer one. */}
+          <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
           <Toaster position="top-right" duration={3000} richColors closeButton theme="system" />
         </QueryProvider>
       </ThemeProvider>
