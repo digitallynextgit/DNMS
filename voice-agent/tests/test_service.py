@@ -260,16 +260,54 @@ async def test_voices_lists_the_accounts_elevenlabs_voices(tmp_path):
     assert "isn't set" in (await none.voices("elevenlabs"))["error"]
 
 
-def test_build_tts_picks_the_provider(tmp_path):
+def test_elevenlabs_defaults_to_v4_turbo_natural_and_expressive(monkeypatch):
+    for name in ("ELEVENLABS_MODEL", "ELEVENLABS_STABILITY", "ELEVENLABS_EXPRESSIVE"):
+        monkeypatch.delenv(name, raising=False)
+    s = load_settings()
+    assert (s.elevenlabs_model, s.elevenlabs_stability, s.elevenlabs_expressive) == (
+        "eleven_v4_turbo",
+        0.5,
+        True,
+    )
+    monkeypatch.setenv("ELEVENLABS_STABILITY", "7")
+    assert load_settings().elevenlabs_stability == 1.0
+
+
+def test_build_tts_picks_the_provider_and_endpoint(tmp_path):
+    from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
     from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
     from pipecat.services.sarvam.tts import SarvamTTSService
     from pipecat.transcriptions.language import Language
 
     from pipeline import build_tts
 
-    s = settings(tmp_path, elevenlabs_api_key="el-key")
-    assert isinstance(build_tts(s, "elevenlabs", "voice123", Language.EN_IN), ElevenLabsTTSService)
+    # Eleven v4 Turbo (the default) streams through Text-to-Dialogue.
+    s = settings(
+        tmp_path, elevenlabs_api_key="el-key", elevenlabs_model="eleven_v4_turbo",
+        elevenlabs_stability=0.5, elevenlabs_expressive=True,
+    )
+    v4 = build_tts(s, "elevenlabs", "voice123", Language.EN_IN)
+    assert isinstance(v4, ElevenLabsDialogueTTSService)
+    assert v4._settings.stability == 0.5
+    flash = build_tts(
+        replace(s, elevenlabs_model="eleven_flash_v2_5"), "elevenlabs", "voice123", Language.EN_IN
+    )
+    assert isinstance(flash, ElevenLabsTTSService)
+    assert not isinstance(flash, ElevenLabsDialogueTTSService)
     assert isinstance(build_tts(s, "sarvam", "priya", Language.EN_IN), SarvamTTSService)
+
+
+def test_only_eleven_v3_and_v4_voices_are_expressive(tmp_path):
+    from pipeline import is_expressive
+
+    s = settings(
+        tmp_path, elevenlabs_api_key="el-key", elevenlabs_model="eleven_v4_turbo",
+        elevenlabs_expressive=True,
+    )
+    assert is_expressive(s, "elevenlabs")
+    assert not is_expressive(s, "sarvam")
+    assert not is_expressive(replace(s, elevenlabs_model="eleven_flash_v2_5"), "elevenlabs")
+    assert not is_expressive(replace(s, elevenlabs_expressive=False), "elevenlabs")
 
 
 async def test_not_ready_without_plivo(tmp_path):
@@ -449,6 +487,14 @@ def test_build_transcript_tags_each_speaker_and_skips_instructions():
         ("Rahul", "Hi"),
         ("tool: end_call", '{"outcome":"converted"}'),
     ]
+
+
+def test_build_transcript_drops_expression_tags():
+    lines = build_transcript(
+        [{"role": "assistant", "content": "<<warm>> Oh nice, [[chuckle]] that's ^^great^^ news."}],
+        "Rahul",
+    )
+    assert lines == [("Agent", "Oh nice, that's great news.")]
 
 
 @pytest.mark.parametrize("missing", ["to", "instruction", "outcomes"])

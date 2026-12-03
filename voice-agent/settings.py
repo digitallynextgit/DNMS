@@ -24,6 +24,14 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _float(name: str, default: float, low: float, high: float) -> float:
+    try:
+        value = float(_get(name) or default)
+    except ValueError:
+        return default
+    return min(high, max(low, value))
+
+
 @dataclass(frozen=True)
 class Settings:
     anthropic_api_key: str | None
@@ -33,6 +41,12 @@ class Settings:
     elevenlabs_api_key: str | None
     """Optional second voice provider (DNMS picks it per project or script)."""
     elevenlabs_model: str
+    """eleven_v4_turbo by default: the most human model that is still fast enough for a call.
+    eleven_v3*/eleven_v4* models use the Text-to-Dialogue endpoint; Flash/Turbo v2.5 the TTS one."""
+    elevenlabs_stability: float
+    """0.0 = most expressive (can drift), 0.5 = natural, closest to the voice, 1.0 = flat."""
+    elevenlabs_expressive: bool
+    """On v3/v4 models, let the agent colour its voice (warm, excited, a chuckle) by tags."""
 
     plivo_auth_id: str | None
     plivo_auth_token: str | None
@@ -87,7 +101,9 @@ def load_settings() -> Settings:
         sarvam_api_key=_get("SARVAM_API_KEY"),
         sarvam_stt_mode=_get("SARVAM_STT_MODE", "transcribe") or "transcribe",
         elevenlabs_api_key=_get("ELEVENLABS_API_KEY"),
-        elevenlabs_model=_get("ELEVENLABS_MODEL", "eleven_flash_v2_5") or "eleven_flash_v2_5",
+        elevenlabs_model=_get("ELEVENLABS_MODEL", "eleven_v4_turbo") or "eleven_v4_turbo",
+        elevenlabs_stability=_float("ELEVENLABS_STABILITY", 0.5, 0.0, 1.0),
+        elevenlabs_expressive=_flag("ELEVENLABS_EXPRESSIVE", True),
         plivo_auth_id=_get("PLIVO_AUTH_ID"),
         plivo_auth_token=_get("PLIVO_AUTH_TOKEN"),
         plivo_from_number=_get("PLIVO_FROM_NUMBER"),

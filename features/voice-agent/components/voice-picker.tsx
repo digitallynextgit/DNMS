@@ -123,7 +123,12 @@ export function VoicePicker({
     )
   }
 
-  const voices = eleven.data?.voices ?? []
+  // ElevenLabs' own voices first: on the free plan they're the only ones the API may use.
+  const voices = [...(eleven.data?.voices ?? [])].sort(
+    (a, b) =>
+      Number(a.category !== "premade") - Number(b.category !== "premade") ||
+      a.name.localeCompare(b.name),
+  )
   const current = voices.find((v) => v.id === value)
   return (
     <div className="space-y-1.5">
@@ -140,7 +145,11 @@ export function VoicePicker({
                 {v.name}
                 <span className="text-muted-foreground text-xs">
                   {describe(v) ? ` · ${describe(v)}` : ""}
-                  {v.category && v.category !== "premade" ? ` · ${v.category}` : ""}
+                  {v.category === "professional"
+                    ? " · Voice Library, paid plan only"
+                    : v.category && v.category !== "premade"
+                      ? ` · ${v.category}`
+                      : ""}
                 </span>
               </SelectItem>
             ))}

@@ -44,7 +44,7 @@ export const DAYS = [
 /** Who speaks the agent's words. Listening is always Sarvam. */
 export const TTS_PROVIDERS = [
   { value: "sarvam", label: "Sarvam (bulbul v3)" },
-  { value: "elevenlabs", label: "ElevenLabs (Flash v2.5)" },
+  { value: "elevenlabs", label: "ElevenLabs (v4 Turbo)" },
 ] as const
 export type TtsProvider = (typeof TTS_PROVIDERS)[number]["value"]
 

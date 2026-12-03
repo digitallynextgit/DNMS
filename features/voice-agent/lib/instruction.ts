@@ -29,7 +29,8 @@ export interface InstructionInput {
 
 function speakingRules(language: string): string {
   if (language === "en-IN") {
-    return `- Speak polite, natural, friendly English, the way people talk on the phone in India. If they speak Hindi or Hinglish, keep your English very simple, or switch to Hinglish if they prefer.`
+    return `- Speak polite, natural, friendly English, the way people talk on the phone in India. If they speak Hindi or Hinglish, keep your English very simple, or switch to Hinglish if they prefer.
+- Use Indian English, not American: everyday Indian phone phrasing like "Actually, I just wanted to check...", "No problem at all.", "Okay, sure." Never American slang like "awesome", "gotcha" or "folks". Say amounts in rupees, with lakhs and thousands.`
   }
   if (language === "hi-IN") {
     return `- Speak natural, friendly Hinglish, the way people talk on the phone in India: mostly Hindi, with everyday English words. If they speak English, switch to simple English.
@@ -73,6 +74,7 @@ How to speak:
 ${speakingRules(input.language)}
 - Your responses will be spoken aloud, so avoid emojis, bullet points, or other formatting that can't be spoken. Say amounts like "40,000 rupees".
 - Keep each reply to one or two short sentences, then let them speak. Ask one question at a time.
+- Sound like a real person on the phone, not a script being read: use contractions and everyday words, start with a short natural reaction when it fits ("Oh, okay.", "Got it.", "Sure."), and vary your phrasing. Say their name only now and then, never every turn.
 
 The call:
 ${opening}

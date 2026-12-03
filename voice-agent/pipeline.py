@@ -1,8 +1,13 @@
-"""The voice pipeline for one call: Sarvam speech-to-text -> Claude -> Sarvam text-to-speech."""
+"""The voice pipeline for one call: Sarvam speech-to-text -> Claude -> Sarvam or ElevenLabs
+text-to-speech."""
 
 from loguru import logger
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.expressive.expression import ExpressionDelivery, ExpressionSound
+from pipecat.expressive.formatter import strip_expression_tags
+from pipecat.expressive.policy import ExpressionGuidance, ExpressionPolicy
 from pipecat.frames.frames import LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -16,27 +21,64 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.services.anthropic.llm import AnthropicLLMService
+from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
 from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
 from pipecat.services.sarvam.stt import SarvamSTTService
 from pipecat.services.sarvam.tts import SarvamTTSService
 from pipecat.services.tts_service import TTSService
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport
-from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import (
-    SpeechTimeoutUserTurnStopStrategy,
+from pipecat.turns.user_stop.turn_analyzer_user_turn_stop_strategy import (
+    TurnAnalyzerUserTurnStopStrategy,
 )
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
+from barge_in import CallerTurnStartStrategy
 from settings import Settings
 from tools import CallResources, build_tools
 
 # Ends a call where nobody speaks (dead air, a muted phone) instead of holding the line.
 IDLE_TIMEOUT_SECS = 45
-# How long a pause ends their turn. The strategy waits for a pause *and* a transcript.
-USER_PAUSE_SECS = 1.0
 
 START_CALL = "They have just picked up the phone. Start the call (step 1)."
+
+# What the agent may put in its voice on Eleven v3/v4: the tones of a friendly person on a
+# support or sales call. Nothing sad or dramatic, no sighs or breaths on a sales call.
+EXPRESSION_POLICY = ExpressionPolicy(
+    guidance=[
+        ExpressionGuidance.MATCH_STYLE,
+        ExpressionGuidance.SLOW_FOR_DETAILS,
+        "Sound like a friendly person from the brand's team, not an announcer: mostly your "
+        "normal voice, a warm or happy tone when it fits, a light chuckle only if they joke.",
+    ],
+    delivery=[
+        ExpressionDelivery.WARM,
+        ExpressionDelivery.EXCITED,
+        ExpressionDelivery.CALM,
+        ExpressionDelivery.SYMPATHETIC,
+        ExpressionDelivery.APOLOGETIC,
+        ExpressionDelivery.GRATEFUL,
+        ExpressionDelivery.CURIOUS,
+        ExpressionDelivery.CONFIDENT,
+        ExpressionDelivery.SLOW,
+    ],
+    sounds=[ExpressionSound.CHUCKLE, ExpressionSound.LAUGH],
+)
+
+
+def uses_dialogue_endpoint(model: str) -> bool:
+    """Eleven v3 and v4 models stream only through ElevenLabs' Text-to-Dialogue endpoint."""
+    return model.startswith(("eleven_v3", "eleven_v4"))
+
+
+def is_expressive(settings: Settings, provider: str) -> bool:
+    """Whether the call's voice performs expression tags (and the agent is taught them)."""
+    return (
+        provider == "elevenlabs"
+        and settings.elevenlabs_expressive
+        and uses_dialogue_endpoint(settings.elevenlabs_model)
+    )
 
 
 def language(code: str) -> Language:
@@ -59,6 +101,8 @@ def build_transcript(messages: list, their_name: str) -> list[tuple[str, str]]:
         if role == "user" and text:
             lines.append((their_name, text))
         elif role == "assistant":
+            # The context keeps the expression tags the agent wrote; the transcript is the words.
+            text = strip_expression_tags(text).strip() if text else ""
             if text:
                 lines.append(("Agent", text))
             for call in msg.get("tool_calls") or []:
@@ -68,10 +112,15 @@ def build_transcript(messages: list, their_name: str) -> list[tuple[str, str]]:
 
 
 def user_aggregator_params() -> LLMUserAggregatorParams:
+    # Their turn starts on speech while the agent is quiet, but only real words (not a cough,
+    # the TV or "haan ji") cut the agent off mid-sentence: see barge_in.py.
+    # Smart Turn (Pipecat's default) hears whether they've finished a thought, the way a person
+    # does: it answers quickly after "Yes, go ahead." and waits through "I was thinking... maybe".
     return LLMUserAggregatorParams(
         vad_analyzer=SileroVADAnalyzer(),
         user_turn_strategies=UserTurnStrategies(
-            stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=USER_PAUSE_SECS)]
+            start=[CallerTurnStartStrategy()],
+            stop=[TurnAnalyzerUserTurnStopStrategy(turn_analyzer=LocalSmartTurnAnalyzerV3())],
         ),
     )
 
@@ -79,14 +128,28 @@ def user_aggregator_params() -> LLMUserAggregatorParams:
 def build_tts(settings: Settings, provider: str, voice: str, lang: Language) -> TTSService:
     """The voice: Sarvam (bulbul v3) by default, or ElevenLabs when the project picks it."""
     if provider == "elevenlabs":
+        model = settings.elevenlabs_model
+        # Only Hindi is pinned: for English the model follows what it's given, so Hinglish lines
+        # keep their Hindi words.
+        language = Language.HI if lang == Language.HI_IN else None
+        if uses_dialogue_endpoint(model):
+            return ElevenLabsDialogueTTSService(
+                api_key=settings.elevenlabs_api_key or "",
+                settings=ElevenLabsDialogueTTSService.Settings(
+                    voice=voice,
+                    model=model,
+                    language=language,
+                    stability=settings.elevenlabs_stability,
+                ),
+            )
         return ElevenLabsTTSService(
             api_key=settings.elevenlabs_api_key or "",
             settings=ElevenLabsTTSService.Settings(
                 voice=voice,
-                model=settings.elevenlabs_model,
-                # Only Hindi is pinned: for English the model follows what it's given, so
-                # Hinglish lines keep their Hindi words.
-                language=Language.HI if lang == Language.HI_IN else None,
+                model=model,
+                language=language,
+                stability=settings.elevenlabs_stability,
+                similarity_boost=0.8,
             ),
         )
     return SarvamTTSService(
@@ -168,6 +231,10 @@ async def run_bot(
             enable_usage_metrics=True,
             audio_in_sample_rate=sample_rate,
             audio_out_sample_rate=sample_rate,
+            enable_expressive_conversation=is_expressive(settings, req.tts_provider),
+            expression_policy=(
+                EXPRESSION_POLICY if is_expressive(settings, req.tts_provider) else None
+            ),
         ),
         app_resources=resources,
         idle_timeout_secs=IDLE_TIMEOUT_SECS,
