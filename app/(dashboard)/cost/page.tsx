@@ -13,7 +13,7 @@ export default function Page() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Project cost"
-        description="A week's pay split across the projects each person worked on."
+        description="Pay split across the projects each person worked on, from the hours on their My Work sheet. Refreshes every 15 minutes."
       />
       <CostBoard />
     </div>

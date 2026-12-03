@@ -121,6 +121,143 @@ export function splitWeek(entries: readonly HourEntry[], cost: number): WeekSpli
   }
 }
 
+// ── Any span of days ────────────────────────────────────────────────────────────────────────────
+// A week's pay is split across its projects by that week's hours, exactly as above. A range then
+// takes, from each week it touches, the hours logged on its own days at that week's rate. So the
+// days of a week add up to the week, and the weeks of a month to the month: every view agrees.
+
+const DAY_MS = 86_400_000
+
+const dayOf = (iso: string) => Date.parse(`${iso}T00:00:00.000Z`)
+const isoAt = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+
+/** The Monday of the week a day falls in. */
+export function mondayOf(day: string): string {
+  const ms = dayOf(day)
+  const back = (new Date(ms).getUTCDay() + 6) % 7 // Sunday steps back six days
+  return isoAt(ms - back * DAY_MS)
+}
+
+/** One week's part of a range. `whole` when the range covers all seven days of it. */
+export interface WeekSlice {
+  weekStart: string
+  from: string
+  to: string
+  whole: boolean
+}
+
+/** The weeks a range touches, each cut to the range's own days. */
+export function weekSlices(from: string, to: string): WeekSlice[] {
+  const out: WeekSlice[] = []
+  for (let monday = mondayOf(from); monday <= to; monday = isoAt(dayOf(monday) + 7 * DAY_MS)) {
+    const sunday = isoAt(dayOf(monday) + 6 * DAY_MS)
+    const a = from > monday ? from : monday
+    const b = to < sunday ? to : sunday
+    out.push({ weekStart: monday, from: a, to: b, whole: a === monday && b === sunday })
+  }
+  return out
+}
+
+/** Hours per project (null = no project) in a list of entries. */
+export function hoursByProject(entries: readonly HourEntry[]): Map<string | null, number> {
+  const out = new Map<string | null, number>()
+  for (const e of entries) {
+    if (e.hours > 0) out.set(e.projectId, (out.get(e.projectId) ?? 0) + e.hours)
+  }
+  return out
+}
+
+/**
+ * The part of a split week that falls in a range. Each project's week hours and cost are taken in
+ * the proportion of that project's week hours logged on the range's days (`weekHours` and
+ * `rangeHours`, both from the sheet). Pay a week left unallocated (no project hours at all) is
+ * taken in the proportion of all its hours.
+ *
+ * `week` is usually the live splitWeek, but can be a locked week's snapshot, whose hours and costs
+ * stay frozen while the sheet says which days they fell on.
+ */
+export function partOfWeek(
+  week: WeekSplit,
+  weekHours: ReadonlyMap<string | null, number>,
+  rangeHours: ReadonlyMap<string | null, number>,
+): WeekSplit {
+  const part = (projectId: string | null) => {
+    const all = weekHours.get(projectId) ?? 0
+    return all > 0 ? Math.min(1, (rangeHours.get(projectId) ?? 0) / all) : 0
+  }
+  const rows: ProjectShare[] = []
+  for (const r of week.rows) {
+    const p = part(r.projectId)
+    if (p <= 0) continue
+    rows.push({
+      projectId: r.projectId,
+      hours: round2(r.hours * p),
+      share: r.share,
+      cost: round2(r.cost * p),
+    })
+  }
+  const sum = (m: ReadonlyMap<string | null, number>) => [...m.values()].reduce((a, b) => a + b, 0)
+  const allHours = sum(weekHours)
+  const unallocated =
+    allHours > 0 ? round2(week.unallocated * Math.min(1, sum(rangeHours) / allHours)) : 0
+  const projectRows = rows.filter((r) => r.projectId !== null)
+  const projectHours = round2(projectRows.reduce((s, r) => s + r.hours, 0))
+  const overheadHours = round2(
+    rows.filter((r) => r.projectId === null).reduce((s, r) => s + r.hours, 0),
+  )
+  const allocated = round2(projectRows.reduce((s, r) => s + r.cost, 0))
+  return {
+    projectHours,
+    overheadHours,
+    totalHours: round2(projectHours + overheadHours),
+    weeklyCost: round2(allocated + unallocated),
+    allocated,
+    unallocated,
+    rows,
+  }
+}
+
+/** One person's slices added up: the hours and money per project across the whole range. */
+export interface RangeSplit {
+  projectHours: number
+  overheadHours: number
+  totalHours: number
+  /** The pay for the range. */
+  cost: number
+  allocated: number
+  unallocated: number
+  /** Projects by cost, then hours; the no-project row (projectId null) last. */
+  rows: { projectId: string | null; hours: number; cost: number }[]
+}
+
+export function mergeSplits(splits: readonly WeekSplit[]): RangeSplit {
+  const by = new Map<string | null, { hours: number; cost: number }>()
+  for (const s of splits) {
+    for (const r of s.rows) {
+      const at = by.get(r.projectId) ?? { hours: 0, cost: 0 }
+      by.set(r.projectId, { hours: at.hours + r.hours, cost: at.cost + r.cost })
+    }
+  }
+  const rows = [...by.entries()]
+    .map(([projectId, v]) => ({ projectId, hours: round2(v.hours), cost: round2(v.cost) }))
+    .sort(
+      (a, b) =>
+        Number(a.projectId === null) - Number(b.projectId === null) ||
+        b.cost - a.cost ||
+        b.hours - a.hours,
+    )
+  const sum = (pick: (s: WeekSplit) => number) => round2(splits.reduce((t, s) => t + pick(s), 0))
+  return {
+    projectHours: sum((s) => s.projectHours),
+    overheadHours: sum((s) => s.overheadHours),
+    totalHours: sum((s) => s.totalHours),
+    cost: sum((s) => s.weeklyCost),
+    allocated: sum((s) => s.allocated),
+    unallocated: sum((s) => s.unallocated),
+    rows,
+  }
+}
+
 /** Cost per hour on a project - the number that makes two projects comparable. */
 export function costPerHour(cost: number, hours: number): number | null {
   if (!(hours > 0)) return null

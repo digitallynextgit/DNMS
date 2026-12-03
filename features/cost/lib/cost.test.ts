@@ -3,11 +3,18 @@ import { describe, expect, it } from "vitest"
 import {
   costPerHour,
   formatMoney,
+  hoursByProject,
+  mergeSplits,
+  mondayOf,
   monthlyCost,
+  partOfWeek,
   splitWeek,
+  weekSlices,
   weeklyCost,
   weeklyCostAfterLop,
+  type HourEntry,
 } from "./cost"
+import { costPresetRange, stepWeek, wholeWeekOf } from "./cost-range"
 
 const SALARY = {
   basicSalary: 60000,
@@ -134,6 +141,140 @@ describe("cost per hour", () => {
   it("compares two projects on the same footing", () => {
     expect(costPerHour(600, 6)).toBe(100)
     expect(costPerHour(600, 0)).toBeNull()
+  })
+})
+
+describe("any span of days", () => {
+  // 2026-12-07 is a Monday.
+  it("finds the Monday of any day, Sunday included", () => {
+    expect(mondayOf("2026-12-07")).toBe("2026-12-07")
+    expect(mondayOf("2026-12-10")).toBe("2026-12-07")
+    expect(mondayOf("2026-12-13")).toBe("2026-12-07")
+  })
+
+  it("cuts a range at week boundaries", () => {
+    expect(weekSlices("2026-12-10", "2026-12-22")).toEqual([
+      { weekStart: "2026-12-07", from: "2026-12-10", to: "2026-12-13", whole: false },
+      { weekStart: "2026-12-14", from: "2026-12-14", to: "2026-12-20", whole: true },
+      { weekStart: "2026-12-21", from: "2026-12-21", to: "2026-12-22", whole: false },
+    ])
+  })
+
+  // One person's week, by day: 1h on X on Monday, 39h on Y on Friday, 2h of overhead on Wednesday.
+  const DAYS: Record<string, HourEntry[]> = {
+    mon: [{ projectId: "x", hours: 1 }],
+    wed: [{ projectId: null, hours: 2 }],
+    fri: [{ projectId: "y", hours: 39 }],
+  }
+  const weekEntries = Object.values(DAYS).flat()
+  const PAY = 27923.08
+  const week = splitWeek(weekEntries, PAY)
+  const part = (entries: HourEntry[]) =>
+    partOfWeek(week, hoursByProject(weekEntries), hoursByProject(entries))
+
+  it("takes a whole week exactly as the weekly split", () => {
+    expect(part(weekEntries)).toEqual(week)
+  })
+
+  it("charges a day's hours at its week's rate, so the days add up to the week", () => {
+    // Monday's one hour is a fortieth of the project hours, so a fortieth of the pay.
+    expect(part(DAYS.mon!).rows).toEqual([
+      { projectId: "x", hours: 1, share: 1 / 40, cost: 698.08 },
+    ])
+    expect(part(DAYS.wed!).weeklyCost).toBe(0) // overhead: the projects carry it
+    const days = mergeSplits(Object.values(DAYS).map(part))
+    expect(days.cost).toBe(PAY)
+    expect(days.allocated).toBe(week.allocated)
+    expect(days.rows).toEqual(mergeSplits([week]).rows)
+  })
+
+  it("splits a project's hours across days in the proportion they were logged", () => {
+    const entries: HourEntry[] = [
+      { projectId: "a", hours: 3 },
+      { projectId: "a", hours: 1 },
+    ]
+    const w = splitWeek(entries, 1000)
+    const first = partOfWeek(w, hoursByProject(entries), hoursByProject([entries[0]!]))
+    expect(first.rows[0]).toMatchObject({ hours: 3, cost: 750 })
+  })
+
+  it("leaves a week with only overhead unallocated, in the proportion of its hours", () => {
+    const entries: HourEntry[] = [
+      { projectId: null, hours: 6 },
+      { projectId: null, hours: 2 },
+    ]
+    const w = splitWeek(entries, 800)
+    const p = partOfWeek(w, hoursByProject(entries), hoursByProject([entries[0]!]))
+    expect(p.unallocated).toBe(600)
+    expect(p.allocated).toBe(0)
+    expect(p.weeklyCost).toBe(600)
+  })
+
+  it("cuts a locked week's frozen figures by the days the sheet puts them on", () => {
+    // Frozen: 10h on A for 5000. The sheet now says 4 of A's 10 hours fell in the range.
+    const frozen = {
+      projectHours: 10,
+      overheadHours: 0,
+      totalHours: 10,
+      weeklyCost: 5000,
+      allocated: 5000,
+      unallocated: 0,
+      rows: [{ projectId: "a", hours: 10, share: 1, cost: 5000 }],
+    }
+    const p = partOfWeek(frozen, new Map([["a", 10]]), new Map([["a", 4]]))
+    expect(p.rows[0]).toMatchObject({ hours: 4, cost: 2000 })
+  })
+
+  it("adds each week's own split, so a week's pay stays with that week's work", () => {
+    const total = mergeSplits([
+      splitWeek([{ projectId: "a", hours: 10 }], 1000),
+      splitWeek(
+        [
+          { projectId: "b", hours: 2 },
+          { projectId: null, hours: 1 },
+        ],
+        1000,
+      ),
+    ])
+    expect(total.cost).toBe(2000)
+    // Split over the whole range B would get 2/12 of the money; week by week it gets its week.
+    expect(total.rows).toEqual([
+      { projectId: "a", hours: 10, cost: 1000 },
+      { projectId: "b", hours: 2, cost: 1000 },
+      { projectId: null, hours: 1, cost: 0 },
+    ])
+    expect(total.allocated).toBe(2000)
+    expect(total.overheadHours).toBe(1)
+  })
+})
+
+describe("the board's days", () => {
+  const today = "2026-12-10" // a Thursday
+
+  it("offers this week so far and the whole week before", () => {
+    expect(costPresetRange("week", today)).toEqual({ from: "2026-12-07", to: today })
+    expect(costPresetRange("lastWeek", today)).toEqual({ from: "2026-11-30", to: "2026-12-06" })
+  })
+
+  it("only lets a whole Monday-Sunday week be locked", () => {
+    expect(wholeWeekOf({ from: "2026-11-30", to: "2026-12-06" })).toBe("2026-11-30")
+    expect(wholeWeekOf({ from: "2026-12-07", to: today })).toBeNull()
+    expect(wholeWeekOf({ from: "2026-12-01", to: "2026-12-07" })).toBeNull()
+  })
+
+  it("steps whole weeks and never past today", () => {
+    expect(stepWeek({ from: "2026-12-03", to: "2026-12-05" }, -1, today)).toEqual({
+      from: "2026-11-23",
+      to: "2026-11-29",
+    })
+    expect(stepWeek({ from: "2026-11-30", to: "2026-12-06" }, 1, today)).toEqual({
+      from: "2026-12-07",
+      to: today,
+    })
+    // From a month: back from its first week, forward from its last.
+    const november = { from: "2026-11-01", to: "2026-11-30" }
+    expect(stepWeek(november, -1, today).from).toBe("2026-10-19")
+    expect(stepWeek(november, 1, today).from).toBe("2026-12-07")
   })
 })
 

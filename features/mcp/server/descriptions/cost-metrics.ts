@@ -6,8 +6,9 @@ import type { DescriptionMap } from "./types"
 export const COST_METRICS: DescriptionMap = {
   "GET /api/cost/board": {
     summary:
-      "What each project cost in people for one week, and where each person's week went. A week's full cost to company (salary components plus employer PF and ESI, spread monthly x 12 / 52) is split across the projects they allocated hours to, by each project's share of those hours. Hours on no project are overhead: they get no cost line, and the projects that person did work on carry the cost. Approved unpaid leave reduces the week before it is split.",
-    query: "week: any YYYY-MM-DD inside the week (defaults to this week; it snaps to the Monday)",
+      "What each project cost in people over a span of days, and where each person's time went, read live from the My Work sheet's hours. Each week's full cost to company (salary plus employer PF and ESI, monthly x 12 / 52, less approved unpaid leave) is split across the projects by each one's share of that week's hours; a range takes the hours logged on its days at their week's rate, so days add up to weeks and weeks to months. Hours on no project are overhead: the projects that person worked on carry the cost.",
+    query:
+      "from, to: YYYY-MM-DD, both or neither, at most 366 days apart; or week: any YYYY-MM-DD inside a week (the whole Monday-Sunday week). With none, this week from Monday to today.",
     keywords: [
       "project cost",
       "what does this project cost",
@@ -18,7 +19,7 @@ export const COST_METRICS: DescriptionMap = {
       "people cost",
     ],
     notes:
-      "Returns { weekStart, people: [{ person, monthlyCost, weeklyCost, projectHours, overheadHours, totalHours, allocated, unallocated, rows, lockedAt }], byProject, totals, locked, canManage, canSeeMoney }. canSeeMoney false (a manager, say) means every cost is 0 and only hours are real - do not read those zeros as free work. monthlyCost null means no salary structure is on file; the hours are still counted and the cost is never estimated. A locked week is read from its snapshot, not recomputed.",
+      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), projectHours, overheadHours, totalHours, allocated, unallocated, rows }], byProject, totals, week (its Monday when the range is exactly one whole week, else null), locked, lockedWeeks, canManage, canSeeMoney }. canSeeMoney false (a manager, say) means every cost is 0 and only hours are real - do not read those zeros as free work. cost null means no salary structure is on file; the hours are still counted and the cost is never estimated. A locked week is read from its snapshot (only its frozen people and figures); when the range covers it in part, the frozen figures are cut to the range's days by where the sheet puts the hours.",
   },
   "POST /api/cost/lock": {
     summary:
@@ -78,7 +79,13 @@ export const COST_METRICS: DescriptionMap = {
     summary:
       "Enter numbers on a project's Growth metrics sheet for one week. Anyone with access to the project. A null value clears that week's number rather than storing a zero, so an empty week stays empty.",
     body: "{ weekStart (required): any YYYY-MM-DD inside the week; values (required): [{ metricId, value: number | null, note?: string }] }",
-    keywords: ["enter metrics", "fill metrics", "save metrics", "weekly figures", "fill growth review"],
+    keywords: [
+      "enter metrics",
+      "fill metrics",
+      "save metrics",
+      "weekly figures",
+      "fill growth review",
+    ],
     notes: "Returns { saved, cleared }. A note left out is left as it was.",
   },
 

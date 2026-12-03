@@ -8,4 +8,4 @@ export {
   weeklyCost,
   weeklyCostAfterLop,
 } from "./lib/cost"
-export type { CostBoard as CostBoardData, CostRow, PersonWeek } from "./types"
+export type { CostBoard as CostBoardData, CostRow, PersonCost } from "./types"

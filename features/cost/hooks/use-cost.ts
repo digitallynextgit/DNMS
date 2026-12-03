@@ -1,7 +1,8 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiFetch } from "@/lib/api-fetch"
+import type { DayRange } from "@/lib/day-range"
 import { mutationWithToast } from "@/lib/query/mutation-with-toast"
 import type { LockWeekInput } from "../schemas/cost.schema"
 import type { CostBoard } from "../types"
@@ -19,12 +20,20 @@ const qs = (params: Record<string, string | undefined>) => {
   return out ? `?${out}` : ""
 }
 
-export function useCostBoard(week: string | null) {
+/** How often an open board re-reads the hours people have typed into My Work. */
+export const COST_REFRESH_MS = 15 * 60_000
+
+export function useCostBoard(range: DayRange) {
   return useQuery({
-    queryKey: ["cost-board", week] as const,
+    queryKey: ["cost-board", range.from, range.to] as const,
     queryFn: async () =>
-      (await apiFetch<{ data: CostBoard }>(`/api/cost/board${qs({ week: week ?? undefined })}`)).data,
+      (await apiFetch<{ data: CostBoard }>(`/api/cost/board${qs({ ...range })}`)).data,
     staleTime: 30_000,
+    // Every 15 minutes while the tab is open (paused in a background tab), and again on return.
+    refetchInterval: COST_REFRESH_MS,
+    refetchOnWindowFocus: true,
+    // Changing the days keeps the last numbers up, dimmed, until the new ones arrive.
+    placeholderData: keepPreviousData,
   })
 }
 

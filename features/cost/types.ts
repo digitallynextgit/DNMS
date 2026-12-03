@@ -19,25 +19,26 @@ export interface CostRow {
   costPerHour: number | null
 }
 
-/** One person's whole week, already split. */
-export interface PersonWeek {
+/** One person's days in the range, already split, week by week. */
+export interface PersonCost {
   person: CostPerson
   /** Null when nobody has filled a salary structure in: the hours still show, the money does not. */
   monthlyCost: number | null
-  weeklyCost: number | null
+  /** Their pay for the days shown (null: no salary on file). */
+  cost: number | null
   projectHours: number
   overheadHours: number
   totalHours: number
   allocated: number
   unallocated: number
   rows: CostRow[]
-  /** Set when the week was locked: these figures came from the snapshot, not from today's salary. */
-  lockedAt: string | null
 }
 
 export interface CostBoard {
-  weekStart: string
-  people: PersonWeek[]
+  /** The days shown, yyyy-MM-dd, both included. */
+  from: string
+  to: string
+  people: PersonCost[]
   /** Rolled up across everyone, for the project view. */
   byProject: CostRow[]
   totals: {
@@ -47,7 +48,12 @@ export interface CostBoard {
     unallocated: number
     peopleWithoutSalary: number
   }
+  /** The Monday when the range is exactly one whole week: the only range that can be locked. */
+  week: string | null
+  /** That week is locked. */
   locked: boolean
+  /** Weeks in the range read from a lock's snapshot (their Mondays). */
+  lockedWeeks: string[]
   canManage: boolean
   canSeeMoney: boolean
 }

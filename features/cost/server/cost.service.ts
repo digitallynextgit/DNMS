@@ -3,25 +3,33 @@ import "server-only"
 import type { Session } from "next-auth"
 import { db } from "@/server/db"
 import { PERMISSIONS, SYSTEM_ROLES } from "@/lib/constants"
+import { indiaToday } from "@/lib/dates"
+import { shiftDay, type DayRange } from "@/lib/day-range"
 import { hasPermission } from "@/lib/permissions"
 import { isManagerOf } from "@/lib/reporting-line"
 import { ActionError, ok, runAction, type ActionResult } from "@/server/action-result"
-import { weekStartOf } from "@/features/metrics"
-import { costPerHour, monthlyCost, splitWeek, weeklyCostAfterLop, type HourEntry } from "../lib/cost"
-import { lockWeekSchema, weekQuerySchema } from "../schemas/cost.schema"
-import type { CostBoard, CostRow, PersonWeek } from "../types"
+import {
+  costPerHour,
+  hoursByProject,
+  mergeSplits,
+  mondayOf,
+  monthlyCost,
+  partOfWeek,
+  splitWeek,
+  weekSlices,
+  weeklyCostAfterLop,
+  type HourEntry,
+  type WeekSplit,
+} from "../lib/cost"
+import { costPresetRange, wholeWeekOf } from "../lib/cost-range"
+import { boardQuerySchema, lockWeekSchema, type BoardQuery } from "../schemas/cost.schema"
+import type { CostBoard, CostPerson, CostRow, PersonCost } from "../types"
 
 const HR_ROLES: string[] = [SYSTEM_ROLES.HR_MANAGER, SYSTEM_ROLES.ADMIN, SYSTEM_ROLES.ADMIN_]
 
+const DAY_MS = 86_400_000
 const dateOf = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 const isoOf = (d: Date) => d.toISOString().slice(0, 10)
-
-/** Monday plus six days: the Sunday that closes the week. */
-function weekEnd(weekStart: string): Date {
-  const d = dateOf(weekStart)
-  d.setUTCDate(d.getUTCDate() + 6)
-  return d
-}
 
 function isHr(session: Session): boolean {
   return (session.user.roles ?? []).some((r) => HR_ROLES.includes(r))
@@ -71,6 +79,13 @@ const PERSON_SELECT = {
 const PROJECT_SELECT = { id: true, name: true, shortName: true } as const
 
 type ProjectRow = { id: string; name: string; shortName: string | null }
+type PersonRow = {
+  id: string
+  firstName: string
+  lastName: string | null
+  employeeNo: string | null
+  designation: { title: string } | null
+}
 
 function projectOf(p: ProjectRow | null | undefined) {
   return p
@@ -78,35 +93,50 @@ function projectOf(p: ProjectRow | null | undefined) {
     : { id: null, name: "No project (overhead)", shortName: null }
 }
 
+function personOf(who: PersonRow): CostPerson {
+  return {
+    id: who.id,
+    name: `${who.firstName} ${who.lastName ?? ""}`.trim(),
+    employeeNo: who.employeeNo,
+    designation: who.designation?.title ?? null,
+  }
+}
+
+/** The days a query asks for: from-to, the whole week around `week`, or this week so far. */
+function rangeOf(q: BoardQuery, today: string): DayRange {
+  if (q.from && q.to) return { from: q.from, to: q.to }
+  if (q.week) {
+    const monday = mondayOf(q.week)
+    return { from: monday, to: shiftDay(monday, 6) }
+  }
+  return costPresetRange("week", today)
+}
+
 /**
- * The cost board for one week: every person who allocated hours that week, their pay split across
- * the projects those hours went to, and the same figures rolled up per project.
+ * The cost board for any span of days: every person who allocated hours in it, their pay split
+ * across the projects those hours went to, and the same figures rolled up per project.
  *
  * Hours come from the HRS column of the My Work sheet - the hours a person allocated to a client on
  * a given day, held as a dated task's `estimatedHours`. The task clock (`loggedHours`) is NOT used:
  * several tasks can run at once and each banks the whole stretch, so it measures how long a task was
- * open rather than time worked.
+ * open rather than time worked. Nothing is cached: each load reads the sheet as it is now, so hours
+ * typed in a minute ago are already counted.
  *
  * A locked week is read back from its snapshot, so a later pay rise never rewrites history.
  */
 export async function getBoard(input: unknown, session: Session): Promise<ActionResult<CostBoard>> {
   return runAction(async () => {
-    const q = weekQuerySchema.parse(input)
-    const week = q.week ? weekStartOf(q.week) : weekStartOf(new Date())
+    const range = rangeOf(boardQuerySchema.parse(input), indiaToday())
     const money = canSeeMoney(session)
-
-    const locked = await db.employeeWeekCost.findFirst({
-      where: { weekStart: dateOf(week) },
-      select: { id: true },
-    })
-
-    const people = locked ? await lockedWeek(week, money) : await liveWeek(week, session, money)
+    const { people, lockedWeeks } = await rangeCost(range, session, money, true)
 
     // Anything the viewer may not see is dropped before the roll-up, so a manager's totals match
     // their rows instead of hinting at the rest of the company.
     const byProject = rollUp(people)
+    const week = wholeWeekOf(range)
     return ok({
-      weekStart: week,
+      from: range.from,
+      to: range.to,
       people,
       byProject,
       totals: {
@@ -114,40 +144,88 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
         overheadHours: round2(people.reduce((s, p) => s + p.overheadHours, 0)),
         allocated: round2(people.reduce((s, p) => s + p.allocated, 0)),
         unallocated: round2(people.reduce((s, p) => s + p.unallocated, 0)),
-        peopleWithoutSalary: people.filter((p) => p.monthlyCost === null).length,
+        peopleWithoutSalary: people.filter((p) => p.cost === null).length,
       },
-      locked: !!locked,
+      week,
+      locked: week !== null && lockedWeeks.includes(week),
+      lockedWeeks,
       canManage: canManage(session),
       canSeeMoney: money,
     })
   })
 }
 
-/** The week's allocated hours, per person and project, straight off the My Work sheet. */
-async function sheetHours(week: string) {
-  return db.projectTask.findMany({
-    where: {
-      startDate: { gte: dateOf(week), lte: weekEnd(week) },
-      estimatedHours: { not: null },
-      assigneeId: { not: null },
-    },
-    select: {
-      assigneeId: true,
-      projectId: true,
-      estimatedHours: true,
-      project: { select: PROJECT_SELECT },
-      assignee: { select: PERSON_SELECT },
-    },
-  })
-}
+/**
+ * Everyone's cost for a range, week by week (see lib/cost.ts): each week touched is split whole,
+ * by that week's hours, and the range takes the part logged on its own days. With `useLocks`, a
+ * locked week is split as it was frozen: read back as is when the range covers it whole, and in
+ * part otherwise. Without it (locking itself) everything comes from today's salaries.
+ */
+async function rangeCost(
+  range: DayRange,
+  session: Session,
+  money: boolean,
+  useLocks: boolean,
+): Promise<{ people: PersonCost[]; lockedWeeks: string[] }> {
+  const slices = weekSlices(range.from, range.to)
+  // Whole weeks, Monday of the first to Sunday of the last: a week is always split as a whole.
+  const weeks: DayRange = {
+    from: slices[0]!.weekStart,
+    to: shiftDay(slices[slices.length - 1]!.weekStart, 6),
+  }
 
-/** Compute from today's salary structures - what an unlocked week shows. */
-async function liveWeek(week: string, session: Session, money: boolean): Promise<PersonWeek[]> {
-  const tasks = await sheetHours(week)
-  if (tasks.length === 0) return []
+  const snapshot = useLocks
+    ? await db.employeeWeekCost.findMany({
+        where: { weekStart: { in: slices.map((s) => dateOf(s.weekStart)) } },
+        select: {
+          employeeId: true,
+          weekStart: true,
+          projectId: true,
+          hours: true,
+          weeklyCost: true,
+          cost: true,
+          project: { select: PROJECT_SELECT },
+          employee: { select: PERSON_SELECT },
+        },
+      })
+    : []
+  const lockedWeeks = [...new Set(snapshot.map((r) => isoOf(r.weekStart)))].sort()
+  const readBack = new Set(
+    slices.filter((s) => s.whole && lockedWeeks.includes(s.weekStart)).map((s) => s.weekStart),
+  )
 
-  const employeeIds = [...new Set(tasks.map((t) => t.assigneeId!))]
-  const visible = await filterVisible(session, employeeIds)
+  const tasks =
+    readBack.size === slices.length
+      ? []
+      : await db.projectTask.findMany({
+          where: {
+            startDate: { gte: dateOf(weeks.from), lte: dateOf(weeks.to) },
+            estimatedHours: { not: null },
+            assigneeId: { not: null },
+          },
+          select: {
+            assigneeId: true,
+            projectId: true,
+            startDate: true,
+            estimatedHours: true,
+            project: { select: PROJECT_SELECT },
+            assignee: { select: PERSON_SELECT },
+          },
+        })
+  // A week read back from its snapshot is not counted again from the sheet.
+  const liveTasks = tasks
+    .filter((t) => !readBack.has(mondayOf(isoOf(t.startDate!))))
+    .map((t) => ({ ...t, day: isoOf(t.startDate!) }))
+  const inRange = (day: string) => day >= range.from && day <= range.to
+
+  const ids = [
+    ...new Set([
+      ...liveTasks.filter((t) => inRange(t.day)).map((t) => t.assigneeId!),
+      ...snapshot.filter((r) => readBack.has(isoOf(r.weekStart))).map((r) => r.employeeId),
+    ]),
+  ]
+  const visible = await filterVisible(session, ids)
+  if (visible.length === 0) return { people: [], lockedWeeks }
 
   const salaries = money
     ? await db.salaryStructure.findMany({
@@ -165,113 +243,123 @@ async function liveWeek(week: string, session: Session, money: boolean): Promise
         },
       })
     : []
-  const salaryBy = new Map(salaries.map((s) => [s.employeeId, s]))
-
-  // Unpaid days knock the week down before it is split; paid leave does not, because the company
+  const monthlyBy = new Map(salaries.map((s) => [s.employeeId, monthlyCost(s)]))
+  // Unpaid days come off the week before it is split; paid leave does not, because the company
   // still paid for it.
-  const lop = await lopDaysInWeek(visible, week)
+  const leaves = money ? await unpaidLeaves(visible, weeks) : []
 
-  const out: PersonWeek[] = []
+  const people: PersonCost[] = []
   for (const employeeId of visible) {
-    const mine = tasks.filter((t) => t.assigneeId === employeeId)
-    if (mine.length === 0) continue
-    const who = mine[0]!.assignee!
+    const mine = liveTasks.filter((t) => t.assigneeId === employeeId)
+    const snap = snapshot.filter((r) => r.employeeId === employeeId)
+    const who =
+      mine.find((t) => inRange(t.day))?.assignee ??
+      snap.find((r) => readBack.has(isoOf(r.weekStart)))?.employee
+    if (!who) continue
 
-    const salary = salaryBy.get(employeeId)
-    const monthly = salary ? monthlyCost(salary) : null
-    const weekly = monthly === null ? null : weeklyCostAfterLop(monthly, lop.get(employeeId) ?? 0)
+    const projects = new Map<string, ProjectRow>()
+    for (const t of mine) if (t.project) projects.set(t.project.id, t.project)
+    for (const r of snap) if (r.project) projects.set(r.project.id, r.project)
 
-    const split = splitWeek(
-      mine.map((t): HourEntry => ({ projectId: t.projectId, hours: t.estimatedHours! })),
-      weekly ?? 0,
-    )
-    const projectById = new Map(mine.filter((t) => t.project).map((t) => [t.projectId, t.project!]))
+    const splits: WeekSplit[] = []
+    let priced = false
+    for (const s of slices) {
+      const frozen = snap.filter((r) => isoOf(r.weekStart) === s.weekStart)
+      if (readBack.has(s.weekStart)) {
+        if (frozen.length === 0) continue
+        // A snapshot only ever holds people who had a salary when the week was locked.
+        if (money) priced = true
+        splits.push(snapshotSplit(frozen))
+        continue
+      }
 
-    out.push({
-      person: {
-        id: who.id,
-        name: `${who.firstName} ${who.lastName ?? ""}`.trim(),
-        employeeNo: who.employeeNo,
-        designation: who.designation?.title ?? null,
-      },
-      monthlyCost: monthly,
-      weeklyCost: weekly,
-      projectHours: split.projectHours,
-      overheadHours: split.overheadHours,
-      totalHours: split.totalHours,
-      allocated: weekly === null ? 0 : split.allocated,
-      unallocated: weekly === null ? 0 : split.unallocated,
-      rows: split.rows.map(
+      const sunday = shiftDay(s.weekStart, 6)
+      const toEntry = (t: (typeof mine)[number]): HourEntry => ({
+        projectId: t.projectId,
+        hours: t.estimatedHours!,
+      })
+      const weekEntries = mine.filter((t) => t.day >= s.weekStart && t.day <= sunday).map(toEntry)
+      const rangeEntries = mine.filter((t) => t.day >= s.from && t.day <= s.to).map(toEntry)
+      if (rangeEntries.length === 0) continue
+
+      let week: WeekSplit
+      if (lockedWeeks.includes(s.weekStart)) {
+        // Locked, but the range covers only part of it: the frozen split, cut to the range's days.
+        // Only the snapshot counts in a locked week, as when it is read back whole, so its days
+        // still add up to it.
+        if (frozen.length === 0) continue
+        if (money) priced = true
+        week = snapshotSplit(frozen)
+      } else {
+        const monthly = money ? monthlyBy.get(employeeId) : undefined
+        const pay =
+          monthly === undefined
+            ? null
+            : weeklyCostAfterLop(
+                monthly,
+                unpaidDaysIn(leaves, employeeId, { from: s.weekStart, to: sunday }),
+              )
+        if (pay !== null) priced = true
+        week = splitWeek(weekEntries, pay ?? 0)
+      }
+      splits.push(
+        s.whole
+          ? week
+          : partOfWeek(week, hoursByProject(weekEntries), hoursByProject(rangeEntries)),
+      )
+    }
+    if (splits.length === 0) continue
+
+    const total = mergeSplits(splits)
+    const cost = priced ? total.cost : null
+    const monthly = monthlyBy.get(employeeId)
+    const frozen = snap[0]?.weeklyCost
+    people.push({
+      person: personOf(who),
+      monthlyCost: !money
+        ? null
+        : (monthly ?? (frozen === undefined ? null : round2((frozen * 52) / 12))),
+      cost,
+      projectHours: total.projectHours,
+      overheadHours: total.overheadHours,
+      totalHours: total.totalHours,
+      allocated: cost === null ? 0 : total.allocated,
+      unallocated: cost === null ? 0 : total.unallocated,
+      rows: total.rows.map(
         (r): CostRow => ({
-          project: projectOf(r.projectId ? projectById.get(r.projectId) : null),
+          project: projectOf(r.projectId ? projects.get(r.projectId) : null),
           hours: r.hours,
-          cost: weekly === null ? 0 : r.cost,
-          costPerHour: weekly === null ? null : costPerHour(r.cost, r.hours),
+          cost: cost === null ? 0 : r.cost,
+          costPerHour: cost === null ? null : costPerHour(r.cost, r.hours),
         }),
       ),
-      lockedAt: null,
     })
   }
-  return out.sort((a, b) => b.totalHours - a.totalHours)
+  return { people: people.sort((a, b) => b.totalHours - a.totalHours), lockedWeeks }
 }
 
-/** Read a frozen week back exactly as it was locked. */
-async function lockedWeek(week: string, money: boolean): Promise<PersonWeek[]> {
-  const rows = await db.employeeWeekCost.findMany({
-    where: { weekStart: dateOf(week) },
-    select: {
-      employeeId: true,
-      projectId: true,
-      hours: true,
-      weeklyCost: true,
-      cost: true,
-      lockedAt: true,
-      project: { select: PROJECT_SELECT },
-      employee: { select: PERSON_SELECT },
-    },
-  })
-
-  const byPerson = new Map<string, typeof rows>()
-  for (const r of rows) byPerson.set(r.employeeId, [...(byPerson.get(r.employeeId) ?? []), r])
-
-  const out: PersonWeek[] = []
-  for (const [, mine] of byPerson) {
-    const who = mine[0]!.employee
-    const weekly = money ? mine[0]!.weeklyCost : null
-    const projectRows = mine.filter((r) => r.projectId !== null)
-    const overhead = mine.filter((r) => r.projectId === null)
-
-    out.push({
-      person: {
-        id: who.id,
-        name: `${who.firstName} ${who.lastName ?? ""}`.trim(),
-        employeeNo: who.employeeNo,
-        designation: who.designation?.title ?? null,
-      },
-      monthlyCost: weekly === null ? null : round2((weekly * 52) / 12),
-      weeklyCost: weekly,
-      projectHours: round2(projectRows.reduce((s, r) => s + r.hours, 0)),
-      overheadHours: round2(overhead.reduce((s, r) => s + r.hours, 0)),
-      totalHours: round2(mine.reduce((s, r) => s + r.hours, 0)),
-      allocated: money ? round2(projectRows.reduce((s, r) => s + r.cost, 0)) : 0,
-      unallocated: money
-        ? round2(mine[0]!.weeklyCost - projectRows.reduce((s, r) => s + r.cost, 0))
-        : 0,
-      rows: mine.map(
-        (r): CostRow => ({
-          project: projectOf(r.project),
-          hours: round2(r.hours),
-          cost: money ? round2(r.cost) : 0,
-          costPerHour: money ? costPerHour(r.cost, r.hours) : null,
-        }),
-      ),
-      lockedAt: mine[0]!.lockedAt.toISOString(),
-    })
+/** A locked week's rows for one person, as the split they were frozen as. */
+function snapshotSplit(
+  rows: readonly { projectId: string | null; hours: number; weeklyCost: number; cost: number }[],
+): WeekSplit {
+  const project = rows.filter((r) => r.projectId !== null)
+  const overhead = rows.filter((r) => r.projectId === null)
+  const weekly = rows[0]!.weeklyCost
+  const allocated = round2(project.reduce((s, r) => s + r.cost, 0))
+  const projectHours = round2(project.reduce((s, r) => s + r.hours, 0))
+  const overheadHours = round2(overhead.reduce((s, r) => s + r.hours, 0))
+  return {
+    projectHours,
+    overheadHours,
+    totalHours: round2(projectHours + overheadHours),
+    weeklyCost: weekly,
+    allocated,
+    unallocated: round2(weekly - allocated),
+    rows: rows.map((r) => ({ projectId: r.projectId, hours: r.hours, share: 0, cost: r.cost })),
   }
-  return out.sort((a, b) => b.totalHours - a.totalHours)
 }
 
-function rollUp(people: readonly PersonWeek[]): CostRow[] {
+function rollUp(people: readonly PersonCost[]): CostRow[] {
   const by = new Map<string, CostRow>()
   for (const p of people) {
     for (const r of p.rows) {
@@ -299,42 +387,43 @@ async function filterVisible(session: Session, employeeIds: string[]): Promise<s
   return allowed
 }
 
-/** Unpaid (LWP) days each person took inside this week. */
-async function lopDaysInWeek(
-  employeeIds: readonly string[],
-  week: string,
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>()
-  if (employeeIds.length === 0) return out
-  const start = dateOf(week)
-  const end = weekEnd(week)
+type UnpaidLeave = { employeeId: string; startDate: Date; endDate: Date; totalDays: number }
 
-  const leaves = await db.leaveRequest.findMany({
+/** Approved unpaid (LWP) leave touching the range. */
+async function unpaidLeaves(
+  employeeIds: readonly string[],
+  range: DayRange,
+): Promise<UnpaidLeave[]> {
+  return db.leaveRequest.findMany({
     where: {
       employeeId: { in: [...employeeIds] },
       status: "APPROVED",
       leaveType: { isPaid: false },
-      startDate: { lte: end },
-      endDate: { gte: start },
+      startDate: { lte: dateOf(range.to) },
+      endDate: { gte: dateOf(range.from) },
     },
     select: { employeeId: true, startDate: true, endDate: true, totalDays: true },
   })
+}
 
+/** Unpaid days one person took inside a span. Only the part of a leave inside it counts. */
+function unpaidDaysIn(leaves: readonly UnpaidLeave[], employeeId: string, s: DayRange): number {
+  let total = 0
   for (const l of leaves) {
-    // Only the part of the leave that falls inside this week counts against this week.
+    if (l.employeeId !== employeeId) continue
     let days = 0
-    for (let d = new Date(l.startDate); d <= l.endDate; d.setUTCDate(d.getUTCDate() + 1)) {
-      if (d >= start && d <= end) days += 1
+    for (let ms = l.startDate.getTime(); ms <= l.endDate.getTime(); ms += DAY_MS) {
+      const day = isoOf(new Date(ms))
+      if (day >= s.from && day <= s.to) days += 1
     }
     // A half day stays a half day.
     const spanned = Math.max(
       1,
-      Math.round((l.endDate.getTime() - l.startDate.getTime()) / 86_400_000) + 1,
+      Math.round((l.endDate.getTime() - l.startDate.getTime()) / DAY_MS) + 1,
     )
-    const inWeek = days * (l.totalDays / spanned)
-    out.set(l.employeeId, round2((out.get(l.employeeId) ?? 0) + inWeek))
+    total += days * (l.totalDays / spanned)
   }
-  return out
+  return round2(total)
 }
 
 /**
@@ -348,22 +437,22 @@ export async function lockWeek(
   return runAction<{ week: string; locked: boolean; rows: number }>(async () => {
     const v = lockWeekSchema.parse(input)
     if (!canManage(session)) throw new ActionError("Only HR or payroll can lock a week", 403)
-    const week = weekStartOf(v.week)
+    const week = mondayOf(v.week)
 
     if (v.unlock) {
       const gone = await db.employeeWeekCost.deleteMany({ where: { weekStart: dateOf(week) } })
       return ok({ week, locked: false, rows: gone.count })
     }
 
-    const board = await liveWeek(week, session, true)
-    if (board.length === 0) throw new ActionError("That week has no hours to lock", 422)
+    const { people } = await rangeCost({ from: week, to: shiftDay(week, 6) }, session, true, false)
+    if (people.length === 0) throw new ActionError("That week has no hours to lock", 422)
 
     const rows = await db.$transaction(async (tx) => {
       // Locking again replaces the old snapshot rather than adding to it.
       await tx.employeeWeekCost.deleteMany({ where: { weekStart: dateOf(week) } })
       let n = 0
-      for (const p of board) {
-        if (p.weeklyCost === null) continue // no salary on file: nothing to freeze
+      for (const p of people) {
+        if (p.cost === null) continue // no salary on file: nothing to freeze
         for (const r of p.rows) {
           await tx.employeeWeekCost.create({
             data: {
@@ -371,7 +460,7 @@ export async function lockWeek(
               weekStart: dateOf(week),
               projectId: r.project.id,
               hours: r.hours,
-              weeklyCost: p.weeklyCost,
+              weeklyCost: p.cost,
               cost: r.cost,
               lockedById: session.user.id,
             },
