@@ -24,14 +24,7 @@ import {
   ALLOWED_FILE_TYPES,
   MAX_FILE_SIZE,
 } from "@/lib/constants"
-import {
-  EMPLOYEE_DOCUMENT_CATEGORY,
-  EMPLOYEE_DOCUMENT_TYPES,
-  EMPLOYEE_DOC_HEAD_BYTES,
-  acceptFor,
-  employeeDocFileProblem,
-  formatsLabel,
-} from "../lib/employee-document-types"
+import { EMPLOYEE_DOCUMENT_CATEGORY } from "../lib/employee-document-types"
 
 interface DocumentUploadDialogProps {
   open: boolean
@@ -42,8 +35,11 @@ interface DocumentUploadDialogProps {
   /** Only these categories are offered (default: every category except the admin-only ones). */
   categories?: readonly string[]
   defaultCategory?: string
-  /** Employee Documents: the kind picked in advance (e.g. the tab's type filter). */
-  defaultDocType?: string
+  /**
+   * Employee Documents are added in their own dialog (every kind with its own drop area): picking
+   * that category here hands over to it. Without this, the category isn't offered.
+   */
+  onEmployeeDocuments?: () => void
 }
 
 const ACCEPTED_TYPES = ALLOWED_FILE_TYPES.join(",")
@@ -55,7 +51,7 @@ export function DocumentUploadDialog({
   adminOnly,
   categories,
   defaultCategory = "OTHER",
-  defaultDocType = "",
+  onEmployeeDocuments,
 }: DocumentUploadDialogProps) {
   // Locker uploads (employeeId set) go to EmployeeDocument, company uploads to Document.
   const companyUpload = useUploadDocument()
@@ -65,10 +61,7 @@ export function DocumentUploadDialog({
   const [file, setFile] = React.useState<File | null>(null)
   const [title, setTitle] = React.useState("")
   const [category, setCategory] = React.useState(defaultCategory)
-  const [docType, setDocType] = React.useState(defaultDocType)
   const [description, setDescription] = React.useState("")
-
-  const isEmployeeDoc = category === EMPLOYEE_DOCUMENT_CATEGORY
 
   // Auto-fill title from filename (strip extension)
   const handleFileSelect = (selected: File) => {
@@ -79,24 +72,12 @@ export function DocumentUploadDialog({
     }
   }
 
-  // Strict check for employee papers: the extension, the reported type and the first bytes must
-  // all be one of the kind's formats. The server runs the same check.
-  const validateEmployeeDoc = React.useCallback(
-    async (selected: File) => {
-      const head = new Uint8Array(await selected.slice(0, EMPLOYEE_DOC_HEAD_BYTES).arrayBuffer())
-      return employeeDocFileProblem(docType, { name: selected.name, type: selected.type, head })
-    },
-    [docType],
-  )
-
-  // A new kind (or category) may not take the file already picked, so pick again.
-  const changeDocType = (next: string) => {
-    setDocType(next)
-    setFile(null)
-  }
   const changeCategory = (next: string) => {
+    if (next === EMPLOYEE_DOCUMENT_CATEGORY && onEmployeeDocuments) {
+      onEmployeeDocuments()
+      return
+    }
     setCategory(next)
-    setFile(null)
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -107,7 +88,6 @@ export function DocumentUploadDialog({
     formData.append("file", file)
     formData.append("title", title.trim() || file.name)
     formData.append("category", category)
-    if (isEmployeeDoc) formData.append("docType", docType)
     if (description.trim()) formData.append("description", description.trim())
     if (employeeId) formData.append("employeeId", employeeId)
     else if (adminOnly) formData.append("adminOnly", "1")
@@ -124,22 +104,25 @@ export function DocumentUploadDialog({
     setFile(null)
     setTitle("")
     setCategory(defaultCategory)
-    setDocType(defaultDocType)
     setDescription("")
     onOpenChange(false)
   }
 
   const isSubmitting = uploadMutation.isPending
   const offered = Object.entries(DOCUMENT_CATEGORY_LABELS).filter(([value]) =>
-    categories ? categories.includes(value) : !ADMIN_ONLY_DOCUMENT_CATEGORIES.includes(value),
+    value === EMPLOYEE_DOCUMENT_CATEGORY
+      ? Boolean(onEmployeeDocuments) && (!categories || categories.includes(value))
+      : categories
+        ? categories.includes(value)
+        : !ADMIN_ONLY_DOCUMENT_CATEGORIES.includes(value),
   )
-  const ready = Boolean(file) && Boolean(title.trim()) && (!isEmployeeDoc || Boolean(docType))
+  const ready = Boolean(file) && Boolean(title.trim())
 
   return (
     <FormDialog
       open={open}
       onOpenChange={handleClose}
-      title={adminOnly ? "Upload Admin Document" : "Upload Document"}
+      title={adminOnly ? "Upload HR Document" : "Upload Document"}
       description={adminOnly ? "Only admins and HR will see this document." : undefined}
       isPending={isSubmitting}
       submitDisabled={!ready}
@@ -163,48 +146,17 @@ export function DocumentUploadDialog({
         </Select>
       </div>
 
-      {isEmployeeDoc && (
-        <div className="flex flex-col gap-2">
-          <Label required htmlFor="doc-type">
-            Document type
-          </Label>
-          <Select value={docType} onValueChange={changeDocType} disabled={isSubmitting}>
-            <SelectTrigger id="doc-type">
-              <SelectValue placeholder="Select document type" />
-            </SelectTrigger>
-            <SelectContent>
-              {EMPLOYEE_DOCUMENT_TYPES.map((t) => (
-                <SelectItem key={t.value} value={t.value}>
-                  {t.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {docType && (
-            <p className="text-muted-foreground text-xs">Accepts {formatsLabel(docType)} only.</p>
-          )}
-        </div>
-      )}
-
       <div className="flex flex-col gap-2">
         <Label required htmlFor="doc-file">
           File
         </Label>
-        {isEmployeeDoc && !docType ? (
-          <p className="text-muted-foreground rounded-sm border border-dashed px-3 py-6 text-center text-sm">
-            Choose the document type first.
-          </p>
-        ) : (
-          <FileUpload
-            // Remounted per kind, so a file picked for another kind is cleared.
-            key={isEmployeeDoc ? docType : "any"}
-            accept={isEmployeeDoc ? acceptFor(docType) : ACCEPTED_TYPES}
-            maxSize={MAX_FILE_SIZE}
-            onFileSelect={handleFileSelect}
-            validate={isEmployeeDoc ? validateEmployeeDoc : undefined}
-            isUploading={isSubmitting}
-          />
-        )}
+        <FileUpload
+          accept={ACCEPTED_TYPES}
+          maxSize={MAX_FILE_SIZE}
+          onFileSelect={handleFileSelect}
+          onFileRemove={() => setFile(null)}
+          isUploading={isSubmitting}
+        />
       </div>
 
       <div className="flex flex-col gap-2">
@@ -213,7 +165,7 @@ export function DocumentUploadDialog({
         </Label>
         <Input
           id="doc-title"
-          placeholder={isEmployeeDoc ? "e.g. Rahul Sharma - Aadhaar card" : "Document title"}
+          placeholder="Document title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           disabled={isSubmitting}

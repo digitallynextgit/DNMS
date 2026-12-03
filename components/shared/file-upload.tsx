@@ -13,7 +13,11 @@ interface FileUploadProps {
   onFileSelect: (file: File) => void
   /** Extra check after type and size, e.g. reading the file's first bytes; returns why it's refused. */
   validate?: (file: File) => Promise<string | null>
+  /** The picked file was removed, or a new pick was refused: nothing is selected any more. */
+  onFileRemove?: () => void
   isUploading?: boolean
+  /** A shorter drop area, for forms that stack several. */
+  compact?: boolean
   className?: string
 }
 
@@ -59,7 +63,9 @@ export function FileUpload({
   maxSize = 20 * 1024 * 1024,
   onFileSelect,
   validate,
+  onFileRemove,
   isUploading = false,
+  compact = false,
   className,
 }: FileUploadProps) {
   const [isDragging, setIsDragging] = React.useState(false)
@@ -93,6 +99,7 @@ export function FileUpload({
     if (validationError) {
       setError(validationError)
       setSelectedFile(null)
+      onFileRemove?.()
       return
     }
     setError(null)
@@ -136,6 +143,7 @@ export function FileUpload({
     if (inputRef.current) {
       inputRef.current.value = ""
     }
+    onFileRemove?.()
   }
 
   return (
@@ -154,7 +162,8 @@ export function FileUpload({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "focus-visible:ring-ring relative flex min-h-[140px] w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-sm border-2 border-dashed p-6 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+          "focus-visible:ring-ring relative flex w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-sm border-2 border-dashed text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+          compact ? "min-h-20 p-3" : "min-h-35 p-6",
           isDragging
             ? "border-primary bg-primary/5"
             : "border-border hover:border-primary/60 hover:bg-muted/30",
@@ -173,7 +182,7 @@ export function FileUpload({
 
         {isUploading ? (
           <>
-            <Spinner className="text-primary h-10 w-10" />
+            <Spinner className={cn("text-primary", compact ? "h-6 w-6" : "h-10 w-10")} />
             <p className="text-muted-foreground text-sm font-medium">Uploading...</p>
           </>
         ) : selectedFile ? (
@@ -194,9 +203,11 @@ export function FileUpload({
           </div>
         ) : (
           <>
-            <div className="bg-muted flex h-12 w-12 items-center justify-center rounded-sm">
-              <Upload className="text-muted-foreground h-6 w-6" />
-            </div>
+            {!compact && (
+              <div className="bg-muted flex h-12 w-12 items-center justify-center rounded-sm">
+                <Upload className="text-muted-foreground h-6 w-6" />
+              </div>
+            )}
             <div className="space-y-1">
               <p className="text-foreground text-sm font-medium">
                 Drag and drop or{" "}

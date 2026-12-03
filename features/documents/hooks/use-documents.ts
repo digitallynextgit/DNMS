@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { apiFetch } from "@/lib/api-fetch"
 import { mutationWithToast } from "@/lib/query/mutation-with-toast"
+import { EMPLOYEE_DOCUMENT_CATEGORY } from "../lib/employee-document-types"
 
 /** "company": the list every employee sees. "admin": Admin Documents (admins and HR only). */
 export type DocumentScope = "company" | "admin"
@@ -113,6 +114,49 @@ export function useUploadDocument() {
       },
     }),
   )
+}
+
+/** One paper picked in "Add employee documents": its kind, the file and what it is filed as. */
+export interface EmployeeDocUpload {
+  docType: string
+  file: File
+  title: string
+  description?: string
+}
+
+export type EmployeeDocUploadOutcome =
+  | { docType: string; ok: true }
+  | { docType: string; ok: false; error: string }
+
+/**
+ * Several Employee Documents at once (HR Documents): each file is its own upload through the same
+ * route, one after another, so every rule there applies and each row gets its own answer.
+ */
+export function useUploadEmployeeDocuments() {
+  const qc = useQueryClient()
+  return useMutation<EmployeeDocUploadOutcome[], Error, EmployeeDocUpload[]>({
+    mutationFn: async (items) => {
+      const outcomes: EmployeeDocUploadOutcome[] = []
+      for (const item of items) {
+        const formData = new FormData()
+        formData.append("file", item.file)
+        formData.append("title", item.title)
+        formData.append("category", EMPLOYEE_DOCUMENT_CATEGORY)
+        formData.append("docType", item.docType)
+        formData.append("adminOnly", "1")
+        if (item.description) formData.append("description", item.description)
+        try {
+          await apiFetch("/api/documents", { method: "POST", body: formData })
+          outcomes.push({ docType: item.docType, ok: true })
+        } catch (e) {
+          const error = e instanceof Error && e.message ? e.message : "Couldn't upload this file"
+          outcomes.push({ docType: item.docType, ok: false, error })
+        }
+      }
+      return outcomes
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["documents", "company"] }),
+  })
 }
 
 export function useDeleteDocument() {

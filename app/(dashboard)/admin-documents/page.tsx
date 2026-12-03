@@ -19,6 +19,7 @@ import {
 import {
   DocumentList,
   DocumentUploadDialog,
+  EmployeeDocumentsUploadDialog,
   EMPLOYEE_DOCUMENT_CATEGORY,
   EMPLOYEE_DOCUMENT_TYPES,
 } from "@/features/documents"
@@ -43,11 +44,14 @@ export default function AdminDocumentsPage() {
   const allowed = isAdmin_ || roles.some((r) => ADMIN_DOCUMENT_ROLES.includes(r))
 
   const [uploadOpen, setUploadOpen] = useState(false)
+  // Employee Documents: every kind at once, each with its own drop area.
+  const [employeeUploadOpen, setEmployeeUploadOpen] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<string>("")
   const [docType, setDocType] = useState<string>(ALL_TYPES)
   const [page, setPage] = useUrlPage()
 
   const onEmployeeTab = selectedCategory === EMPLOYEE_DOCUMENT_CATEGORY
+  const openUpload = () => (onEmployeeTab ? setEmployeeUploadOpen(true) : setUploadOpen(true))
 
   function handleCategoryChange(val: string) {
     setSelectedCategory(val)
@@ -77,9 +81,9 @@ export default function AdminDocumentsPage() {
         title="HR Documents"
         description="Seen by admins and HR only. Nobody else can see, open or download these."
         actions={
-          <Button onClick={() => setUploadOpen(true)}>
+          <Button onClick={openUpload}>
             <Upload className="mr-2 h-4 w-4" />
-            Upload Document
+            {onEmployeeTab ? "Add Employee Documents" : "Upload Document"}
           </Button>
         }
       />
@@ -111,20 +115,30 @@ export default function AdminDocumentsPage() {
         canDelete
         selectedCategory={selectedCategory || undefined}
         docType={onEmployeeTab && docType !== ALL_TYPES ? docType : undefined}
-        onUploadClick={() => setUploadOpen(true)}
+        onUploadClick={openUpload}
         page={page}
         onPageChange={setPage}
       />
 
-      {/* Mounted while open, so each upload starts from the tab (and type) being looked at. */}
+      {/* Mounted while open, so each upload starts fresh from the tab (and type) being looked at. */}
       {uploadOpen && (
         <DocumentUploadDialog
           open
           onOpenChange={setUploadOpen}
           adminOnly
           categories={ADMIN_CATEGORIES}
-          defaultCategory={onEmployeeTab ? EMPLOYEE_DOCUMENT_CATEGORY : "JOB_DESCRIPTION"}
-          defaultDocType={onEmployeeTab && docType !== ALL_TYPES ? docType : ""}
+          defaultCategory="JOB_DESCRIPTION"
+          onEmployeeDocuments={() => {
+            setUploadOpen(false)
+            setEmployeeUploadOpen(true)
+          }}
+        />
+      )}
+      {employeeUploadOpen && (
+        <EmployeeDocumentsUploadDialog
+          open
+          onOpenChange={setEmployeeUploadOpen}
+          defaultDocType={onEmployeeTab && docType !== ALL_TYPES ? docType : undefined}
         />
       )}
     </div>

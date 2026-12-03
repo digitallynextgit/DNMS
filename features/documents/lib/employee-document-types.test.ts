@@ -4,6 +4,7 @@ import {
   EMPLOYEE_DOCUMENT_TYPES,
   acceptFor,
   employeeDocFileProblem,
+  employeeDocTitle,
   employeeDocTypeLabel,
   formatsLabel,
   isEmployeeDocType,
@@ -102,5 +103,22 @@ describe("the strict file check", () => {
     expect(
       employeeDocFileProblem("PASSPORT", { name: "p.pdf", type: "application/pdf", head: PDF }),
     ).toMatch(/Choose what kind/)
+  })
+})
+
+describe("employeeDocTitle", () => {
+  it("files each paper as the person's name and its kind", () => {
+    expect(employeeDocTitle("Rahul Sharma", "AADHAAR")).toBe("Rahul Sharma - Aadhaar card")
+    expect(employeeDocTitle("  Rahul   Sharma ", "SALARY_SLIP")).toBe("Rahul Sharma - Salary slip")
+  })
+
+  it("falls back to the kind alone without a name", () => {
+    expect(employeeDocTitle("   ", "CERT_10TH")).toBe("10th certificate")
+  })
+
+  it("keeps the kind in view when a long name would pass the title limit", () => {
+    const title = employeeDocTitle("A".repeat(300), "RELIEVING_LETTER")
+    expect(title.length).toBeLessThanOrEqual(200)
+    expect(title.endsWith(" - Relieving letter (previous company)")).toBe(true)
   })
 })

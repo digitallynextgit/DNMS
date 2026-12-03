@@ -64,6 +64,19 @@ export function employeeDocTypeLabel(value: string | null | undefined): string |
   return typeOf(value)?.label ?? null
 }
 
+/** Longest title the upload route accepts. */
+const MAX_TITLE = 200
+
+/** What an Employee Document is filed as: "Rahul Sharma - Aadhaar card". */
+export function employeeDocTitle(person: string, value: string): string {
+  const label = employeeDocTypeLabel(value) ?? value
+  const who = person.trim().replace(/\s+/g, " ")
+  if (!who) return label
+  // A long name gives way, so the kind of paper always shows.
+  const room = MAX_TITLE - label.length - 3
+  return `${who.slice(0, Math.max(0, room)).trim()} - ${label}`
+}
+
 /** "PDF" or "PDF, JPG or PNG". */
 export function formatsLabel(value: string): string {
   const labels = (typeOf(value)?.formats ?? []).map((f) => FORMATS[f].label)
