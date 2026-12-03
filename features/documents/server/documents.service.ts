@@ -122,7 +122,7 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult<u
       // Employee papers are Admin Documents only, and each kind takes only its own formats -
       // checked against the file's first bytes, not just its name or reported type.
       if (!adminOnly || meta.employeeId)
-        return fail("Employee documents can only be uploaded in Admin Documents")
+        return fail("Employee documents can only be uploaded in HR Documents")
       const problem = employeeDocFileProblem(meta.docType ?? "", {
         name: file.name,
         type: file.type,

@@ -65,7 +65,7 @@ export default function AdminDocumentsPage() {
     return (
       <EmptyState
         icon={FileLock2}
-        title="Admin Documents"
+        title="HR Documents"
         description="Only admins and HR can see these documents."
       />
     )
@@ -74,7 +74,7 @@ export default function AdminDocumentsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Admin Documents"
+        title="HR Documents"
         description="Seen by admins and HR only. Nobody else can see, open or download these."
         actions={
           <Button onClick={() => setUploadOpen(true)}>

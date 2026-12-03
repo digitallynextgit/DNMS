@@ -1300,7 +1300,7 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
         guard: "withErrorHandler",
         doc: "List company-wide documents (policies, templates, handbooks) - not employees' personal documents (those are under /api/employees/[id]/documents). Needs document:read, which every employee has.",
         queryHelp:
-          "category: IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER; scope: admin (the Admin Documents, for admins and HR only; default lists the company documents); docType (with category=EMPLOYEE_DOCUMENT): AADHAAR|CERT_10TH|CERT_12TH|GRADUATION|SALARY_SLIP|RELIEVING_LETTER|OFFER_LETTER|BANK_STATEMENT; page; limit (default 10, max 100).",
+          "category: IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER; scope: admin (the HR Documents, for admins and HR only; default lists the company documents); docType (with category=EMPLOYEE_DOCUMENT): AADHAAR|CERT_10TH|CERT_12TH|GRADUATION|SALARY_SLIP|RELIEVING_LETTER|OFFER_LETTER|BANK_STATEMENT; page; limit (default 10, max 100).",
         keywords: [
           "company documents",
           "policies",
@@ -1313,8 +1313,8 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
       POST: {
         upload: true,
         guard: "withErrorHandler",
-        doc: "Upload a document - a company-wide one (policy, template), or a personal one for an employee when employeeId is given. Needs document:write. Note: File upload - not possible through the AI connector. EMPLOYEE_DOCUMENT is Admin Documents only (adminOnly=1, no employeeId) and each docType takes only its own formats, checked against the file's first bytes: AADHAAR, CERT_10TH, CERT_12TH and GRADUATION take PDF, JPG or PNG; SALARY_SLIP, RELIEVING_LETTER, OFFER_LETTER and BANK_STATEMENT take PDF only (422 otherwise).",
-        body: "multipart form: file (required), title (required), description?, category? (IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER), docType? (required with EMPLOYEE_DOCUMENT), adminOnly? (1 = an Admin Document), employeeId?, expiresAt?",
+        doc: "Upload a document - a company-wide one (policy, template), or a personal one for an employee when employeeId is given. Needs document:write. Note: File upload - not possible through the AI connector. EMPLOYEE_DOCUMENT is HR Documents only (adminOnly=1, no employeeId) and each docType takes only its own formats, checked against the file's first bytes: AADHAAR, CERT_10TH, CERT_12TH and GRADUATION take PDF, JPG or PNG; SALARY_SLIP, RELIEVING_LETTER, OFFER_LETTER and BANK_STATEMENT take PDF only (422 otherwise).",
+        body: "multipart form: file (required), title (required), description?, category? (IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER), docType? (required with EMPLOYEE_DOCUMENT), adminOnly? (1 = an HR Document), employeeId?, expiresAt?",
         keywords: [
           "upload document",
           "add policy",

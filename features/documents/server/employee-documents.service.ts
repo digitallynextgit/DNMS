@@ -55,7 +55,7 @@ export async function uploadEmployeeDocument(
     const category = ((formData.get("category") as string) ?? "OTHER") as DocumentCategory
     // Employee papers filed by HR live in Admin Documents, not in a person's locker.
     if (category === "EMPLOYEE_DOCUMENT")
-      return fail("Employee documents can only be uploaded in Admin Documents")
+      return fail("Employee documents can only be uploaded in HR Documents")
     const expiresAtRaw = formData.get("expiresAt") as string | null
 
     const docId = crypto.randomUUID()
