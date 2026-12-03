@@ -25,11 +25,4 @@ export const boardQuerySchema = z
     path: ["to"],
   })
 
-export const lockWeekSchema = z.object({
-  week: isoDate,
-  /** Locking again recomputes and overwrites the snapshot; unlocking deletes it. */
-  unlock: z.boolean().optional(),
-})
-
 export type BoardQuery = z.infer<typeof boardQuerySchema>
-export type LockWeekInput = z.infer<typeof lockWeekSchema>

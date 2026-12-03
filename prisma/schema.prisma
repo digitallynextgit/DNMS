@@ -607,8 +607,6 @@ model Employee {
 
   salaryStructure SalaryStructure?
   payrollRecords  PayrollRecord[]
-  weekCosts       EmployeeWeekCost[]  @relation("WeekCostEmployee")
-  weekCostsLocked EmployeeWeekCost[]  @relation("WeekCostLockedBy")
 
   projectMemberships   ProjectMember[]
   assignedTasks        ProjectTask[]               @relation("TaskAssignee")
@@ -1796,35 +1794,6 @@ model PayrollRecord {
   @@map("payroll_records")
 }
 
-/// A week's cost frozen in place: the hours, the rate used and the money. Written when HR locks the
-/// week, so a later pay rise cannot rewrite history. An unlocked week is computed live instead.
-model EmployeeWeekCost {
-  tenantId   String   @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
-  id         String   @id @default(uuid()) @map("id")
-  employeeId String   @map("employee_id")
-  /// Monday of the week, as weekStartOf() computes it.
-  weekStart  DateTime @map("week_start") @db.Date
-  /// Null = the overhead row: hours on no project, plus any week with no project hours at all.
-  projectId  String?  @map("project_id")
-  hours      Float    @map("hours")
-  /// Full cost to company for the whole week, before the split across projects.
-  weeklyCost Float    @map("weekly_cost")
-  /// This project's share of weeklyCost, by its share of the week's hours.
-  cost       Float    @map("cost")
-  lockedAt   DateTime @default(now()) @map("locked_at")
-  lockedById String?  @map("locked_by_id")
-
-  employee Employee  @relation("WeekCostEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
-  project  Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  lockedBy Employee? @relation("WeekCostLockedBy", fields: [lockedById], references: [id], onDelete: SetNull)
-
-  @@unique([employeeId, weekStart, projectId])
-  @@index([weekStart])
-  @@index([projectId, weekStart])
-  @@index([tenantId])
-  @@map("employee_week_costs")
-}
-
 model Project {
   tenantId                  String        @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
   id                        String        @id @default(uuid()) @map("id")
@@ -1920,7 +1889,6 @@ model Project {
   aiSuggestions       ProjectAiSuggestion[]
   weeklyImpacts       TaskWeeklyImpact[]
   metrics             ProjectMetric[]
-  weekCosts           EmployeeWeekCost[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, slug])

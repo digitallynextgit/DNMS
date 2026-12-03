@@ -4,6 +4,7 @@ import {
   costPerHour,
   formatMoney,
   hoursByProject,
+  idleWeek,
   mergeSplits,
   mondayOf,
   monthlyCost,
@@ -12,9 +13,10 @@ import {
   weekSlices,
   weeklyCost,
   weeklyCostAfterLop,
+  workdays,
   type HourEntry,
 } from "./cost"
-import { costPresetRange, stepWeek, wholeWeekOf } from "./cost-range"
+import { costPresetRange, stepWeek } from "./cost-range"
 
 const SALARY = {
   basicSalary: 60000,
@@ -248,18 +250,38 @@ describe("any span of days", () => {
   })
 })
 
+describe("a paid week with nothing on the sheet", () => {
+  it("counts Monday to Friday, inside the days someone was employed", () => {
+    expect(workdays("2026-11-30", "2026-12-06")).toBe(5)
+    expect(workdays("2026-12-05", "2026-12-06")).toBe(0)
+    // Joined on Wednesday 2 Dec.
+    expect(workdays("2026-11-30", "2026-12-06", { from: "2026-12-02", to: null })).toBe(3)
+    // Last day Tuesday 1 Dec.
+    expect(workdays("2026-11-30", "2026-12-06", { from: null, to: "2026-12-01" })).toBe(2)
+    expect(workdays("2026-11-30", "2026-12-06", { from: "2026-12-07", to: null })).toBe(0)
+  })
+
+  it("leaves the pay unallocated, taken by working days", () => {
+    expect(idleWeek(12000, 1)).toMatchObject({
+      weeklyCost: 12000,
+      allocated: 0,
+      unallocated: 12000,
+      totalHours: 0,
+      rows: [],
+    })
+    // Its five working days add up to it.
+    const days = [1, 2, 3, 4, 5].map(() => idleWeek(12000, 1 / 5).unallocated)
+    expect(days.reduce((a, b) => a + b, 0)).toBe(12000)
+    expect(idleWeek(12000, 0).unallocated).toBe(0)
+  })
+})
+
 describe("the board's days", () => {
   const today = "2026-12-10" // a Thursday
 
   it("offers this week so far and the whole week before", () => {
     expect(costPresetRange("week", today)).toEqual({ from: "2026-12-07", to: today })
     expect(costPresetRange("lastWeek", today)).toEqual({ from: "2026-11-30", to: "2026-12-06" })
-  })
-
-  it("only lets a whole Monday-Sunday week be locked", () => {
-    expect(wholeWeekOf({ from: "2026-11-30", to: "2026-12-06" })).toBe("2026-11-30")
-    expect(wholeWeekOf({ from: "2026-12-07", to: today })).toBeNull()
-    expect(wholeWeekOf({ from: "2026-12-01", to: "2026-12-07" })).toBeNull()
   })
 
   it("steps whole weeks and never past today", () => {

@@ -123,8 +123,9 @@ export function splitWeek(entries: readonly HourEntry[], cost: number): WeekSpli
 
 // ── Any span of days ────────────────────────────────────────────────────────────────────────────
 // A week's pay is split across its projects by that week's hours, exactly as above. A range then
-// takes, from each week it touches, the hours logged on its own days at that week's rate. So the
-// days of a week add up to the week, and the weeks of a month to the month: every view agrees.
+// takes, from each week it touches, the hours logged on its own days at that week's rate. A week
+// with no hours at all is taken by working days instead (idleWeek). Either way the days of a week
+// add up to the week, and the weeks of a month to the month: every view agrees.
 
 const DAY_MS = 86_400_000
 
@@ -158,6 +159,43 @@ export function weekSlices(from: string, to: string): WeekSlice[] {
   return out
 }
 
+/** A span of days, both ends included. A null end is open: employed since always, or still here. */
+export interface OpenSpan {
+  from: string | null
+  to: string | null
+}
+
+const OPEN: OpenSpan = { from: null, to: null }
+
+/** Monday-to-Friday days from `from` to `to` that also fall inside `within`. */
+export function workdays(from: string, to: string, within: OpenSpan = OPEN): number {
+  const a = within.from && within.from > from ? within.from : from
+  const b = within.to && within.to < to ? within.to : to
+  let n = 0
+  for (let ms = dayOf(a); ms <= dayOf(b); ms += DAY_MS) {
+    const weekday = new Date(ms).getUTCDay()
+    if (weekday !== 0 && weekday !== 6) n += 1
+  }
+  return n
+}
+
+/**
+ * A paid week with nothing on the sheet: no hours to split by, so all of `part` (0-1) of its pay is
+ * left unallocated. A range takes `part` by working days, which still adds up to the week.
+ */
+export function idleWeek(pay: number, part: number): WeekSplit {
+  const money = round2(pay * Math.min(1, Math.max(0, part)))
+  return {
+    projectHours: 0,
+    overheadHours: 0,
+    totalHours: 0,
+    weeklyCost: money,
+    allocated: 0,
+    unallocated: money,
+    rows: [],
+  }
+}
+
 /** Hours per project (null = no project) in a list of entries. */
 export function hoursByProject(entries: readonly HourEntry[]): Map<string | null, number> {
   const out = new Map<string | null, number>()
@@ -172,9 +210,6 @@ export function hoursByProject(entries: readonly HourEntry[]): Map<string | null
  * the proportion of that project's week hours logged on the range's days (`weekHours` and
  * `rangeHours`, both from the sheet). Pay a week left unallocated (no project hours at all) is
  * taken in the proportion of all its hours.
- *
- * `week` is usually the live splitWeek, but can be a locked week's snapshot, whose hours and costs
- * stay frozen while the sheet says which days they fell on.
  */
 export function partOfWeek(
   week: WeekSplit,

@@ -1,5 +1,5 @@
-// Which days the cost board shows: the quick picks, the week arrows and what may be locked. Pure and
-// client-safe, so the board and the API read the range alike.
+// Which days the cost board shows: the quick picks and the week arrows. Pure and client-safe, so
+// the board and the API read the range alike.
 
 import { presetRange, rangeLabel, shiftDay, type DayRange } from "@/lib/day-range"
 import { mondayOf } from "./cost"
@@ -17,7 +17,7 @@ export type CostPresetKey =
   | "month"
   | "lastMonth"
 
-/** The goal popup's quick picks, plus whole weeks: the board was weekly, and weeks are locked. */
+/** The goal popup's quick picks, plus whole weeks: pay is split week by week. */
 export const COST_PRESETS: readonly { key: CostPresetKey; label: string }[] = [
   { key: "today", label: "Today" },
   { key: "yesterday", label: "Yesterday" },
@@ -37,12 +37,6 @@ export function costPresetRange(key: CostPresetKey, today: string): DayRange {
     return { from: monday, to: shiftDay(monday, 6) }
   }
   return presetRange(key, today)
-}
-
-/** The Monday when a range is exactly one whole Monday-Sunday week, else null. */
-export function wholeWeekOf(range: DayRange): string | null {
-  const monday = mondayOf(range.from)
-  return monday === range.from && range.to === shiftDay(monday, 6) ? monday : null
 }
 
 /**

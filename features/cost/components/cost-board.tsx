@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { ChevronLeft, ChevronRight, Info, Lock, LockOpen, RefreshCw } from "lucide-react"
+import { ChevronLeft, ChevronRight, Info, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { ListSkeleton } from "@/components/shared/loading-skeleton"
@@ -23,8 +23,8 @@ import {
   stepWeek,
   type CostPresetKey,
 } from "../lib/cost-range"
-import { useCostBoard, useLockWeek } from "../hooks/use-cost"
-import type { CostRow, PersonCost } from "../types"
+import { useCostBoard } from "../hooks/use-cost"
+import type { CostBoard as CostBoardData, CostRow, PersonCost } from "../types"
 
 type View = "project" | "person"
 type RangePick = DayRange & { preset: CostPresetKey | "custom" }
@@ -50,7 +50,6 @@ export function CostBoard() {
   }))
   const [view, setView] = React.useState<View>("project")
   const board = useCostBoard({ from: range.from, to: range.to })
-  const lock = useLockWeek()
 
   const data = board.data
   const presets: DatePreset[] = COST_PRESETS.map((p) => ({
@@ -132,51 +131,23 @@ export function CostBoard() {
               </button>
             ))}
           </div>
-
-          {data?.canManage && (
-            // Only one whole Monday-Sunday week can be locked; a disabled button can't show a title.
-            <span
-              title={data.week ? undefined : "Pick one whole week (Monday to Sunday) to lock it"}
-            >
-              <Button
-                variant="outline"
-                className="h-8 gap-1.5"
-                disabled={lock.isPending || !data.week || board.isPlaceholderData}
-                onClick={() => data.week && lock.mutate({ week: data.week, unlock: data.locked })}
-              >
-                {data.locked ? (
-                  <LockOpen className="h-3.5 w-3.5" />
-                ) : (
-                  <Lock className="h-3.5 w-3.5" />
-                )}
-                {data.locked ? "Unlock week" : "Lock week"}
-              </Button>
-            </span>
-          )}
         </div>
       </div>
-
-      {data?.locked ? (
-        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-          <Lock className="h-3 w-3" />
-          This week is locked. The figures are the ones frozen at the time, so a later pay rise has
-          not changed them.
-        </p>
-      ) : data && data.lockedWeeks.length > 0 ? (
-        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-          <Lock className="h-3 w-3" />
-          Some of these days are in locked weeks: their pay is the one frozen when the week was
-          locked.
-        </p>
-      ) : null}
 
       {board.isLoading ? (
         <ListSkeleton />
       ) : !data || data.people.length === 0 ? (
-        <EmptyState
-          title="No hours on these days"
-          description="Cost appears once people log hours against their projects."
-        />
+        <>
+          <EmptyState
+            title="Nothing on these days"
+            description={
+              data?.canSeeMoney
+                ? "Nobody with a salary structure was employed on these days."
+                : "Hours appear here once your people log them on My Work."
+            }
+          />
+          {data && <WithoutSalary data={data} />}
+        </>
       ) : (
         <div
           className={cn(
@@ -190,20 +161,29 @@ export function CostBoard() {
           ) : (
             <PeopleTable people={data.people} money={data.canSeeMoney} />
           )}
-          {data.canSeeMoney && data.totals.peopleWithoutSalary > 0 && (
-            <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-              <Info className="h-3 w-3 shrink-0" />
-              {data.totals.peopleWithoutSalary} person(s) have no salary structure on file. Their
-              hours are counted; their cost is not, and is never estimated.
-            </p>
-          )}
+          <WithoutSalary data={data} />
         </div>
       )}
     </div>
   )
 }
 
-function Totals({ data }: { data: NonNullable<ReturnType<typeof useCostBoard>["data"]> }) {
+/** Who logged hours with no salary structure behind them: left out of every figure, by name. */
+function WithoutSalary({ data }: { data: CostBoardData }) {
+  if (data.withoutSalary.length === 0) return null
+  return (
+    <p className="text-muted-foreground flex items-start gap-1.5 text-xs">
+      <Info className="mt-0.5 h-3 w-3 shrink-0" />
+      <span>
+        Left out, no salary structure:{" "}
+        {data.withoutSalary.map((u) => `${u.person.name} (${formatHours(u.hours)})`).join(", ")}.
+        Their hours count here once a salary structure is added under Payroll.
+      </span>
+    </p>
+  )
+}
+
+function Totals({ data }: { data: CostBoardData }) {
   const tiles: { label: string; value: string; hint?: string }[] = [
     { label: "Project hours", value: formatHours(data.totals.projectHours) },
     {
@@ -221,8 +201,9 @@ function Totals({ data }: { data: NonNullable<ReturnType<typeof useCostBoard>["d
         label: "Not charged",
         value: formatMoney(data.totals.unallocated),
         hint:
-          "Pay that reached no project at all - someone whose whole week went on no-project work. " +
-          "Overhead hours inside a normal week are not counted here; the projects absorb them.",
+          "Pay that reached no project: weeks with nothing on My Work, or only no-project hours. " +
+          "Overhead hours inside a week with project work are not counted here; the projects " +
+          "absorb them.",
       },
     )
   }
@@ -305,13 +286,16 @@ function PeopleTable({ people, money }: { people: readonly PersonCost[]; money: 
               </span>
               <span className="text-muted-foreground text-xs tabular-nums">
                 {formatHours(p.totalHours)}
-                {money &&
-                  (p.cost === null
-                    ? " · no salary on file"
-                    : ` · ${formatMoney(p.cost)} for these days`)}
+                {money && p.cost !== null && ` · ${formatMoney(p.cost)} for these days`}
+                {money && p.unallocated > 0 && ` (${formatMoney(p.unallocated)} not charged)`}
               </span>
             </div>
 
+            {p.rows.length === 0 && (
+              <p className="text-muted-foreground mt-1.5 text-xs">
+                No hours on My Work these days, so none of this pay reached a project.
+              </p>
+            )}
             <table className="mt-1.5 w-full text-sm">
               <tbody>
                 {p.rows.map((r) => (

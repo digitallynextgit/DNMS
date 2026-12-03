@@ -6,7 +6,7 @@ import type { DescriptionMap } from "./types"
 export const COST_METRICS: DescriptionMap = {
   "GET /api/cost/board": {
     summary:
-      "What each project cost in people over a span of days, and where each person's time went, read live from the My Work sheet's hours. Each week's full cost to company (salary plus employer PF and ESI, monthly x 12 / 52, less approved unpaid leave) is split across the projects by each one's share of that week's hours; a range takes the hours logged on its days at their week's rate, so days add up to weeks and weeks to months. Hours on no project are overhead: the projects that person worked on carry the cost.",
+      "What each project cost in people over a span of days, read live from the My Work sheet (hours on the day each line sits in). Each week's cost to company (salary plus employer PF and ESI, monthly x 12 / 52, less unpaid leave and days not employed) is split across projects by that week's hours; a range takes its days' hours at the week's rate, so days add up to weeks. A paid week with no hours is not charged. No-project hours: the person's projects carry the cost.",
     query:
       "from, to: YYYY-MM-DD, both or neither, at most 366 days apart; or week: any YYYY-MM-DD inside a week (the whole Monday-Sunday week). With none, this week from Monday to today.",
     keywords: [
@@ -19,15 +19,7 @@ export const COST_METRICS: DescriptionMap = {
       "people cost",
     ],
     notes:
-      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), projectHours, overheadHours, totalHours, allocated, unallocated, rows }], byProject, totals, week (its Monday when the range is exactly one whole week, else null), locked, lockedWeeks, canManage, canSeeMoney }. canSeeMoney false (a manager, say) means every cost is 0 and only hours are real - do not read those zeros as free work. cost null means no salary structure is on file; the hours are still counted and the cost is never estimated. A locked week is read from its snapshot (only its frozen people and figures); when the range covers it in part, the frozen figures are cut to the range's days by where the sheet puts the hours.",
-  },
-  "POST /api/cost/lock": {
-    summary:
-      "Freeze one week's cost figures, or release them again. Locking stores a row per person per project from today's salary structures, so a later pay rise cannot change what that week appears to have cost. Unlocking deletes the snapshot and the week goes back to being computed live. HR and payroll only.",
-    body: "{ week: YYYY-MM-DD (required, any day inside the week); unlock?: boolean - true releases a locked week instead of locking it }",
-    keywords: ["lock week", "freeze cost", "unlock week", "close the week"],
-    notes:
-      "Locking a week that is already locked recomputes and replaces the snapshot. A person with no salary structure is skipped, so their hours stay visible but no cost is frozen for them.",
+      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), projectHours, overheadHours, totalHours, allocated, unallocated (not charged to any project), rows }], byProject, totals, withoutSalary: [{ person, hours }], canSeeMoney }. With money (HR or payroll), people is everyone with a salary structure who was employed on these days, hours or not; anyone who logged hours with no salary structure is left out of every figure and listed in withoutSalary instead - never estimated. Today's salary structure prices every day asked for. canSeeMoney false (a manager, say): only the viewer's own people who logged hours, every cost 0 and cost null - only the hours are real, do not read the zeros as free work.",
   },
 
   "GET /api/projects/[id]/metrics": {

@@ -22,9 +22,9 @@ export interface CostRow {
 /** One person's days in the range, already split, week by week. */
 export interface PersonCost {
   person: CostPerson
-  /** Null when nobody has filled a salary structure in: the hours still show, the money does not. */
+  /** Null when the viewer may not see money. */
   monthlyCost: number | null
-  /** Their pay for the days shown (null: no salary on file). */
+  /** Their pay for the days shown (null when the viewer may not see money). */
   cost: number | null
   projectHours: number
   overheadHours: number
@@ -46,14 +46,11 @@ export interface CostBoard {
     overheadHours: number
     allocated: number
     unallocated: number
-    peopleWithoutSalary: number
   }
-  /** The Monday when the range is exactly one whole week: the only range that can be locked. */
-  week: string | null
-  /** That week is locked. */
-  locked: boolean
-  /** Weeks in the range read from a lock's snapshot (their Mondays). */
-  lockedWeeks: string[]
-  canManage: boolean
+  /**
+   * People who logged hours on these days but have no salary structure. They are left out of every
+   * figure above, never estimated. Only for viewers who may see money; empty otherwise.
+   */
+  withoutSalary: { person: CostPerson; hours: number }[]
   canSeeMoney: boolean
 }
