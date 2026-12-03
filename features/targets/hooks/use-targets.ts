@@ -61,7 +61,10 @@ export function useTargets(q: TargetsParams, enabled: boolean) {
 export interface DayEntry {
   projectId: string
   goalId: string
+  /** Units. */
   value: number
+  /** The orders the units came in; null = not given. */
+  orders: number | null
   /** What the person saw already in for the day when they saved. */
   expected: number
 }
@@ -122,7 +125,7 @@ export function useSaveDayEntries() {
           apiFetch(`/api/projects/${e.projectId}/goals/${e.goalId}/results`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ value: e.value, recordedFor: day }),
+            body: JSON.stringify({ value: e.value, orders: e.orders, recordedFor: day }),
           }),
         ),
       )

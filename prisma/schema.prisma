@@ -5539,7 +5539,10 @@ model ProjectGoalResult {
   goalId      String    @map("goal_id")
   /// The day the number is for.
   recordedFor DateTime  @map("recorded_for") @db.Date
+  /// Units: what the goal counts ("Orders", "Leads"). A trio pack in one order is 3 units.
   value       Float     @map("value")
+  /// The orders those units came in (a trio pack = 3 units, 1 order). Null = not given.
+  orders      Int?      @map("orders")
   note        String?   @map("note")
   enteredById String?   @map("entered_by_id")
   createdAt   DateTime  @default(now()) @map("created_at")

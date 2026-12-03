@@ -5,6 +5,7 @@ import {
   availableScopes,
   badgeCount,
   canEnterResults,
+  checkEntry,
   defaultEntryDay,
   defaultScope,
   entryDaysFor,
@@ -301,6 +302,7 @@ function part(over: Partial<TargetPart> & { id: string }): TargetPart {
     metricLabel: "Orders",
     targetValue: 100,
     actualValue: 50,
+    ordersValue: null,
     paceValue: 40,
     progress: 50,
     status: "IN_PROGRESS",
@@ -324,6 +326,7 @@ function goalOf(id: string, parts: TargetPart[], progress = 50): TargetGoal {
     metricLabel: "Orders",
     targetValue: 1000,
     actualValue: 500,
+    ordersValue: null,
     paceValue: 400,
     progress,
     status: "IN_PROGRESS",
@@ -462,6 +465,27 @@ describe("months and the day picker", () => {
     expect(parseEntry("-1")).toBeNull()
     expect(parseEntry("abc")).toBeNull()
     expect(parseEntry("2000000000")).toBeNull()
+  })
+
+  it("reads a row's units with its optional orders, never more orders than units", () => {
+    expect(checkEntry("", "")).toEqual({ kind: "empty" })
+    // A trio pack in one order: 3 units, 1 order.
+    expect(checkEntry("3", "1")).toEqual({ kind: "ok", value: 3, orders: 1 })
+    expect(checkEntry("3", "")).toEqual({ kind: "ok", value: 3, orders: null })
+    expect(checkEntry("3", " 3 ")).toEqual({ kind: "ok", value: 3, orders: 3 })
+    expect(checkEntry("0", "0")).toEqual({ kind: "ok", value: 0, orders: 0 })
+    expect(checkEntry("", "2")).toEqual({ kind: "invalid", error: "Enter the units too." })
+    expect(checkEntry("abc", "1")).toMatchObject({ kind: "invalid" })
+    expect(checkEntry("2", "3")).toMatchObject({
+      kind: "invalid",
+      error: expect.stringMatching(/more than units/),
+    })
+    expect(checkEntry("5", "1.5")).toMatchObject({
+      kind: "invalid",
+      error: expect.stringMatching(/whole number/),
+    })
+    expect(checkEntry("5", "-1")).toMatchObject({ kind: "invalid" })
+    expect(checkEntry("5", "x")).toMatchObject({ kind: "invalid" })
   })
 })
 

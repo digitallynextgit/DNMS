@@ -23,6 +23,7 @@ import {
   type GoalVerdict,
 } from "@/features/projects/lib/goal-accountability"
 import { groupGoalPlans, type GoalPlans } from "@/features/projects/lib/goal-plan"
+import { sumOrders } from "@/features/projects/lib/goal-results"
 import {
   monthPeriod,
   periodKey,
@@ -376,6 +377,7 @@ function metaResults(daily: Daily, range: { from: string; to: string } | null): 
       id: `meta-${day}`,
       recordedFor: day,
       value: n,
+      orders: null,
       note: null,
       enteredByName: "Meta Ads",
       createdAt: null,
@@ -441,6 +443,7 @@ function toPart(
         id: r.id,
         recordedFor: r.recordedFor,
         value: r.value,
+        orders: r.orders,
         note: r.note,
         enteredByName: r.enteredByName,
         createdAt: r.createdAt,
@@ -466,6 +469,8 @@ function toPart(
     metricLabel: node.metricLabel,
     targetValue: node.targetValue,
     actualValue: node.actualValue ?? 0,
+    // Meta reports purchases only, with no units/orders split.
+    ordersValue: meta ? null : sumOrders(results),
     paceValue: node.paceValue,
     progress: node.progress,
     status: node.status,
@@ -543,6 +548,7 @@ function toProject(
       metricLabel: main.metricLabel!,
       targetValue: main.targetValue!,
       actualValue: main.actualValue ?? 0,
+      ordersValue: sumOrders(parts.map((x) => ({ orders: x.ordersValue }))),
       paceValue: main.paceValue,
       progress: main.progress,
       status: main.status,

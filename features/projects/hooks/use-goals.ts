@@ -50,7 +50,10 @@ export function useGoalResultMutations(projectId: string) {
       ...body
     }: {
       goalId: string
+      /** Units. */
       value: number
+      /** The orders the units came in; null = not given. */
+      orders: number | null
       recordedFor: string
       note?: string | null
     }) =>

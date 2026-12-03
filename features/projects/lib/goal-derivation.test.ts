@@ -91,6 +91,7 @@ function row(spec: RowSpec = {}): GoalRowLite {
       id: uid("r"),
       recordedFor: D(on),
       value,
+      orders: null,
       note: null,
       createdAt: D(on),
       enteredBy: null,

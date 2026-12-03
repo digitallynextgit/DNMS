@@ -19,7 +19,8 @@ import { VerdictChip } from "@/features/projects/components/goal-verdict"
 import { ServiceChip } from "@/features/projects/components/service-chips"
 import { serviceInfo } from "@/features/projects/lib/project-services"
 import type { GoalVerdict } from "@/features/projects/lib/goal-accountability"
-import { hasEntryOn, isBehind, parseEntry, sumOn } from "../lib/targets"
+import { ORDERS_HINT, ordersText } from "@/features/projects/lib/goal-results"
+import { checkEntry, hasEntryOn, isBehind, sumOn } from "../lib/targets"
 import type { TargetGoal, TargetPart, TargetPerson } from "../types"
 
 /** "Update day": the day being filled in and what has been typed, per part. */
@@ -27,9 +28,12 @@ export interface EntryState {
   day: string
   /** The footer form the inputs submit with (Enter saves). */
   formId: string
+  /** Units typed per part. */
   drafts: Readonly<Record<string, string>>
+  /** Orders typed per part (optional). */
+  orderDrafts: Readonly<Record<string, string>>
   outcomes: Readonly<Record<string, { ok: boolean; error?: string }>>
-  onDraft: (goalId: string, value: string) => void
+  onDraft: (goalId: string, field: "units" | "orders", value: string) => void
 }
 
 /** The days the range column adds up, as the popup's picker has them. */
@@ -159,6 +163,25 @@ function RangeCell({ part }: { part: TargetPart }) {
   )
 }
 
+/** The orders the achieved units came in; "-" when none were entered, or on a Meta-read part. */
+function OrdersCell({ part }: { part: TargetPart }) {
+  if (part.ordersValue === null) {
+    return (
+      <span
+        className="text-muted-foreground"
+        title={
+          part.actualSource === "META_PURCHASES"
+            ? "Meta Ads reports purchases, not orders"
+            : "No orders entered yet"
+        }
+      >
+        -
+      </span>
+    )
+  }
+  return <span className="font-semibold tabular-nums">{fmtNumber(part.ordersValue)}</span>
+}
+
 function lastUpdate(part: TargetPart): string {
   if (part.actualSource === "META_PURCHASES") {
     return part.lastResultOn ? `Meta, ${fmtDate(part.lastResultOn)}` : "Meta Ads"
@@ -194,33 +217,60 @@ function EntryCell({
     )
   }
   const value = entry.drafts[part.id] ?? ""
+  const orders = entry.orderDrafts[part.id] ?? ""
   const outcome = entry.outcomes[part.id]
-  const invalid = value.trim() !== "" && parseEntry(value) === null
+  const check = checkEntry(value, orders)
   const already = sumOn(part.results, entry.day)
+  const alreadyOrders = part.results.reduce(
+    (s, r) => (r.recordedFor === entry.day && r.orders !== null ? s + r.orders : s),
+    0,
+  )
   const messageId = `target-entry-${part.id}`
-  const message = invalid
-    ? "Enter a number, 0 or more."
-    : outcome && !outcome.ok
-      ? (outcome.error ?? "Couldn't save this number.")
-      : null
+  const message =
+    check.kind === "invalid"
+      ? check.error
+      : outcome && !outcome.ok
+        ? (outcome.error ?? "Couldn't save this number.")
+        : null
+  const day = fmtDate(entry.day)
   return (
     <div className="max-w-56 min-w-0 space-y-1">
-      <Input
-        form={entry.formId}
-        type="number"
-        inputMode="decimal"
-        min={0}
-        step="any"
-        value={value}
-        onChange={(e) => entry.onDraft(part.id, e.target.value)}
-        placeholder="0"
-        aria-label={`${partName(part)}: ${part.metricLabel ?? "number"} for ${fmtDate(entry.day)}`}
-        aria-invalid={message !== null}
-        aria-describedby={message ? messageId : undefined}
-        className="w-20 text-right tabular-nums"
-      />
+      <div className="flex gap-1.5">
+        <Input
+          form={entry.formId}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          value={value}
+          onChange={(e) => entry.onDraft(part.id, "units", e.target.value)}
+          placeholder="Units"
+          aria-label={`${partName(part)}: units for ${day}`}
+          aria-invalid={message !== null}
+          aria-describedby={message ? messageId : undefined}
+          className="w-20 text-right tabular-nums"
+        />
+        <Input
+          form={entry.formId}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          value={orders}
+          onChange={(e) => entry.onDraft(part.id, "orders", e.target.value)}
+          placeholder="Orders"
+          title={ORDERS_HINT}
+          aria-label={`${partName(part)}: orders for ${day} (optional)`}
+          aria-invalid={message !== null}
+          aria-describedby={message ? messageId : undefined}
+          className="w-20 text-right tabular-nums"
+        />
+      </div>
       {already > 0 && (
-        <p className="text-muted-foreground text-[10px]">{fmtNumber(already)} in already</p>
+        <p className="text-muted-foreground text-[10px]">
+          {fmtNumber(already)} units
+          {alreadyOrders > 0 ? `, ${ordersText(alreadyOrders)}` : ""} in already
+        </p>
       )}
       {message && (
         <p id={messageId} role="alert" className="text-destructive text-[11px] leading-snug">
@@ -274,8 +324,11 @@ function PartDetails({
             <OwnerName owner={part.owner} amName={amName} />
           </Fact>
         )}
-        <Fact label="Target" className="@lg:hidden">
+        <Fact label="Target units" className="@lg:hidden">
           {fmtNumber(part.targetValue)} {part.metricLabel}
+        </Fact>
+        <Fact label="Orders" className="@md:hidden">
+          <OrdersCell part={part} />
         </Fact>
         <Fact label="Expected by today">
           {part.paceValue === null ? "-" : fmtNumber(part.paceValue)}
@@ -305,14 +358,20 @@ function PartDetails({
             {part.results.map((r) => (
               <li
                 key={r.id}
-                className="grid grid-cols-[5.5rem_4rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 px-2.5 py-1.5 @xl:grid-cols-[6rem_5rem_10rem_minmax(0,1fr)]"
+                className="grid grid-cols-[5.5rem_4.5rem_4.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 px-2.5 py-1.5 @xl:grid-cols-[6rem_5.5rem_5.5rem_10rem_minmax(0,1fr)]"
               >
                 <span className="text-muted-foreground tabular-nums">{fmtDate(r.recordedFor)}</span>
-                <span className="text-right font-semibold tabular-nums">{fmtNumber(r.value)}</span>
+                <span className="text-right tabular-nums">
+                  <span className="font-semibold">{fmtNumber(r.value)}</span>
+                  <span className="text-muted-foreground"> units</span>
+                </span>
+                <span className="text-muted-foreground text-right tabular-nums">
+                  {r.orders === null ? "-" : ordersText(r.orders)}
+                </span>
                 <span className="truncate">{r.enteredByName ?? "Someone no longer here"}</span>
                 {r.note && (
                   <span
-                    className="text-muted-foreground col-span-3 truncate @xl:col-span-1"
+                    className="text-muted-foreground col-span-4 truncate @xl:col-span-1"
                     title={r.note}
                   >
                     {r.note}
@@ -356,7 +415,7 @@ export function TargetGoalCard({
       else next.add(id)
       return next
     })
-  const columns = 8 + (showOwner ? 1 : 0)
+  const columns = 9 + (showOwner ? 1 : 0)
   const rangeTitle = range.label === range.title ? undefined : range.title
   const th = "px-3 py-2 font-medium"
 
@@ -412,10 +471,17 @@ export function TargetGoalCard({
                 </th>
               )}
               <th scope="col" className={cn(th, "hidden text-right @lg:table-cell")}>
-                Target
+                Target units
               </th>
               <th scope="col" className={cn(th, "text-right")}>
-                Achieved
+                Achieved units
+              </th>
+              <th
+                scope="col"
+                className={cn(th, "hidden text-right @md:table-cell")}
+                title={ORDERS_HINT}
+              >
+                Orders
               </th>
               {entry ? (
                 <th scope="col" className={cn(th, "px-2")}>
@@ -493,6 +559,9 @@ export function TargetGoalCard({
                       >
                         {part.progress}%
                       </span>
+                    </td>
+                    <td className="hidden px-3 py-2 text-right @md:table-cell">
+                      <OrdersCell part={part} />
                     </td>
                     {entry ? (
                       // Narrower padding, so a row with the day's input still fits a 360px phone.

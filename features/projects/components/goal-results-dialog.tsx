@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Trash2 } from "lucide-react"
 
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -17,6 +18,7 @@ import { DateField } from "@/components/shared/date-field"
 import { useGoalResultMutations } from "../hooks/use-goals"
 import { fmtDate, type GoalNode } from "./goal-status"
 import { GoalNumber, fmtNumber } from "./goal-number"
+import { ORDERS_HINT, ordersError, ordersFromInput, ordersText } from "../lib/goal-results"
 
 /** Today as yyyy-MM-dd in the viewer's own calendar. */
 function localToday() {
@@ -74,19 +76,30 @@ function ResultsBody({
       ? goal.periodEnd
       : today
   const [value, setValue] = React.useState("")
+  const [orders, setOrders] = React.useState("")
   const [day, setDay] = React.useState(defaultDay)
   const [note, setNote] = React.useState("")
   const fromMeta = goal.actualSource === "META_PURCHASES"
   const n = Number(value)
-  const valid = value !== "" && Number.isFinite(n) && n >= 0 && day !== ""
+  const unitsOk = value !== "" && Number.isFinite(n) && n >= 0
+  const orderCount = ordersFromInput(orders)
+  const ordersProblem = ordersError(orderCount, unitsOk ? n : null)
+  const valid = unitsOk && ordersProblem === null && day !== ""
 
   const save = () => {
     if (!valid || addResult.isPending) return
     addResult.mutate(
-      { goalId: goal.id, value: n, recordedFor: day, note: note.trim() || null },
+      {
+        goalId: goal.id,
+        value: n,
+        orders: orderCount,
+        recordedFor: day,
+        note: note.trim() || null,
+      },
       {
         onSuccess: () => {
           setValue("")
+          setOrders("")
           setNote("")
         },
       },
@@ -111,7 +124,7 @@ function ResultsBody({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label required className="text-muted-foreground text-[11px]">
-                {goal.metricLabel ?? "Number"}
+                Units
               </Label>
               <Input
                 autoFocus
@@ -122,16 +135,42 @@ function ResultsBody({
                 onChange={(e) => setValue(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && save()}
                 placeholder="e.g. 180"
-                aria-label={goal.metricLabel ?? "Number"}
+                aria-label={`Units (${goal.metricLabel ?? "number"})`}
               />
             </div>
             <div className="space-y-1.5">
+              <Label className="text-muted-foreground text-[11px]">Orders</Label>
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1}
+                value={orders}
+                onChange={(e) => setOrders(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && save()}
+                placeholder="e.g. 60"
+                aria-label="Orders"
+                aria-invalid={ordersProblem !== null}
+                aria-describedby="goal-result-orders-help"
+              />
+            </div>
+            <div className="col-span-2 space-y-1.5">
               <Label required className="text-muted-foreground text-[11px]">
                 For
               </Label>
               <DateField value={day} onChange={setDay} placeholder="Day" modal />
             </div>
           </div>
+          <p
+            id="goal-result-orders-help"
+            role={ordersProblem ? "alert" : undefined}
+            className={cn(
+              "text-[11px]",
+              ordersProblem ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {ordersProblem ?? `${ORDERS_HINT} Leave orders blank if they don't apply.`}
+          </p>
           <Input
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -170,8 +209,12 @@ function ResultsBody({
                   <span className="text-muted-foreground w-20 shrink-0 tabular-nums">
                     {fmtDate(r.recordedFor)}
                   </span>
-                  <span className="w-16 shrink-0 text-right font-semibold tabular-nums">
+                  <span className="w-20 shrink-0 text-right font-semibold tabular-nums">
                     {fmtNumber(r.value)}
+                    <span className="text-muted-foreground font-normal"> units</span>
+                  </span>
+                  <span className="text-muted-foreground w-20 shrink-0 text-right tabular-nums">
+                    {r.orders === null ? "-" : ordersText(r.orders)}
                   </span>
                   <span
                     className="text-muted-foreground min-w-0 flex-1 truncate"

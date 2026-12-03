@@ -39,9 +39,9 @@ import { useSaveDayEntries, useTargets, type TargetsParams } from "../hooks/use-
 import {
   RANGE_PRESETS,
   SCOPE_LABEL,
+  checkEntry,
   defaultEntryDay,
   monthOf,
-  parseEntry,
   presetRange,
   projectsForScope,
   rangeLabel,
@@ -191,6 +191,8 @@ export function TargetsDialog({
   const [updating, setUpdating] = React.useState(false)
   const [dayPick, setDayPick] = React.useState<string | null>(null)
   const [drafts, setDrafts] = React.useState<Record<string, string>>({})
+  // Orders typed beside each row's units (optional).
+  const [orderDrafts, setOrderDrafts] = React.useState<Record<string, string>>({})
   const [outcomes, setOutcomes] = React.useState<Record<string, { ok: boolean; error?: string }>>(
     {},
   )
@@ -217,14 +219,19 @@ export function TargetsDialog({
       ),
     [view],
   )
-  const filled = enterable.filter((e) => (drafts[e.part.id] ?? "").trim() !== "")
-  const invalid = filled.some((e) => parseEntry(drafts[e.part.id] ?? "") === null)
+  const checked = enterable.map((e) => ({
+    ...e,
+    check: checkEntry(drafts[e.part.id] ?? "", orderDrafts[e.part.id] ?? ""),
+  }))
+  const filled = checked.filter((e) => e.check.kind !== "empty")
+  const invalid = filled.some((e) => e.check.kind === "invalid")
   const canUpdate = days !== null && enterable.length > 0
   const editing = updating && canUpdate && day !== null
 
   const stopUpdating = () => {
     setUpdating(false)
     setDrafts({})
+    setOrderDrafts({})
     setOutcomes({})
     setSeen({})
     setDayPick(null)
@@ -252,8 +259,9 @@ export function TargetsDialog({
     const key = RANGE_PRESETS.find((p) => p.key === v.preset)?.key
     changeRange({ preset: key ?? "custom", from: v.from, to: v.to ?? v.from })
   }
-  const onDraft = (goalId: string, value: string) => {
-    setDrafts((d) => ({ ...d, [goalId]: value }))
+  const onDraft = (goalId: string, field: "units" | "orders", value: string) => {
+    const set = field === "units" ? setDrafts : setOrderDrafts
+    set((d) => ({ ...d, [goalId]: value }))
     setOutcomes((o) => {
       if (!(goalId in o)) return o
       const next = { ...o }
@@ -265,13 +273,19 @@ export function TargetsDialog({
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!editing || !day || filled.length === 0 || invalid || save.isPending) return
-    const entries = filled.map((x) => ({
-      projectId: x.projectId,
-      goalId: x.part.id,
-      value: parseEntry(drafts[x.part.id] ?? "") ?? 0,
-      // What "in already" shows now, or what an earlier try of this row was based on.
-      expected: seen[x.part.id] ?? sumOn(x.part.results, day),
-    }))
+    const entries = filled.flatMap((x) => {
+      if (x.check.kind !== "ok") return []
+      return [
+        {
+          projectId: x.projectId,
+          goalId: x.part.id,
+          value: x.check.value,
+          orders: x.check.orders,
+          // What "in already" shows now, or what an earlier try of this row was based on.
+          expected: seen[x.part.id] ?? sumOn(x.part.results, day),
+        },
+      ]
+    })
     save.mutate(
       { day, query: params, entries },
       {
@@ -294,11 +308,13 @@ export function TargetsDialog({
             }
             return next
           })
-          setDrafts((d) => {
+          const clearSaved = (d: Record<string, string>) => {
             const next = { ...d }
             for (const id of savedIds) delete next[id]
             return next
-          })
+          }
+          setDrafts(clearSaved)
+          setOrderDrafts(clearSaved)
           const failed = results.length - savedIds.length
           if (failed === 0) {
             toast.success(
@@ -315,7 +331,7 @@ export function TargetsDialog({
   }
 
   const entry: EntryState | null =
-    editing && day ? { day, formId, drafts, outcomes, onDraft } : null
+    editing && day ? { day, formId, drafts, orderDrafts, outcomes, onDraft } : null
 
   const [why, setWhy] = React.useState<{ title: string; verdict: GoalVerdict } | null>(null)
   const monthLabel = formatMonth(`${month}-01`)

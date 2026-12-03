@@ -367,7 +367,7 @@ export const PROJECTS_CORE: DescriptionMap = {
       "date range",
     ],
     notes:
-      "Tabs (scopes): mine = parts they or their service own; managed = projects they are primary or secondary Account Manager of; all = every project (project:write or project:view_all). defaultScope is the tab that opens first. Read-only: to add a day's number use POST /api/projects/[id]/goals/[goalId]/results with a part's id as [goalId], only where canEnter is true (Meta-read parts fill themselves).",
+      "Tabs (scopes): mine = parts they or their service own; managed = projects they are primary or secondary Account Manager of; all = every project (project:write or project:view_all). defaultScope is the tab that opens first. targetValue/actualValue are units; ordersValue is the orders those units came in (null when none entered; each result carries its own orders). Read-only: to add a day's number use POST /api/projects/[id]/goals/[goalId]/results with a part's id as [goalId] ({ value: units, orders }), only where canEnter is true (Meta-read parts fill themselves).",
   },
   "GET /api/projects/goals": {
     summary:
@@ -700,9 +700,16 @@ export const PROJECTS_CORE: DescriptionMap = {
   },
   "POST /api/projects/[id]/goals/[goalId]/results": {
     summary:
-      "Enter an actual number against a goal with a number (e.g. 180 orders for a day or week). Its owner, its service's owners, or the Account Manager / project:write. Results add up to the goal's actual; a goal whose service parts have numbers takes its total from them, so enter on the parts.",
-    body: "{ value (required): number >= 0; recordedFor?: YYYY-MM-DD (default today, not in the future; inside the month for a monthly edition); note?: string (max 300) }",
-    keywords: ["enter goal result", "record orders", "goal actual", "log results against goal"],
+      "Enter an actual number against a goal with a number (e.g. 180 units in 60 orders for a day or week). Its owner, its service's owners, or the Account Manager / project:write. Results (units) add up to the goal's actual; a goal whose service parts have numbers takes its total from them, so enter on the parts.",
+    body: "{ value (required): units, number >= 0; orders?: whole number >= 0 and not more than value - the orders those units came in (a trio pack in one order = 3 units, 1 order), null/omitted = not given; recordedFor?: YYYY-MM-DD (default today, not in the future; inside the month for a monthly edition); note?: string (max 300) }",
+    keywords: [
+      "enter goal result",
+      "record orders",
+      "record units",
+      "units and orders",
+      "goal actual",
+      "log results against goal",
+    ],
     notes:
       "Refused on goals with no number, deactivated goals, and goals whose results come from Meta Ads (actualSource META_PURCHASES). Owners can add to a month until 7 days after it ends; managers any time. Recorded in the goal's history. Returns { data: { id } }.",
   },

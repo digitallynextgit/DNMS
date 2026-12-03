@@ -13,6 +13,7 @@ export const POST = withProjectAccess(
     try {
       const body = (await req.json().catch(() => ({}))) as {
         value?: unknown
+        orders?: unknown
         recordedFor?: unknown
         note?: unknown
       }

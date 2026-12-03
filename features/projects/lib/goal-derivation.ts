@@ -61,7 +61,10 @@ export interface GoalResultEntry {
   id: string
   /** yyyy-MM-dd: the day the number is for. */
   recordedFor: string
+  /** Units: what the goal counts. */
   value: number
+  /** The orders those units came in (a trio pack = 3 units, 1 order). Null = not given. */
+  orders: number | null
   note: string | null
   enteredById: string | null
   enteredByName: string | null
@@ -264,6 +267,7 @@ export const GOAL_SELECT = {
       id: true,
       recordedFor: true,
       value: true,
+      orders: true,
       note: true,
       createdAt: true,
       enteredBy: { select: { id: true, firstName: true, lastName: true } },
@@ -547,6 +551,7 @@ export function summariseGoalRows(
         id: x.id,
         recordedFor: ymd(x.recordedFor)!,
         value: x.value,
+        orders: x.orders ?? null,
         note: x.note,
         enteredById: x.enteredBy?.id ?? null,
         enteredByName: name(x.enteredBy),

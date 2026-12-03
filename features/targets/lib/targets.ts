@@ -6,6 +6,7 @@ import { daysFromTo } from "@/lib/dates"
 import { lastDayOf, type DayRange } from "@/lib/day-range"
 import { compareProjectImportance } from "@/features/projects/lib/project-order"
 import { SERVICE_CATALOGUE } from "@/features/projects/lib/project-services"
+import { ordersError, ordersFromInput } from "@/features/projects/lib/goal-results"
 import type { TargetPart, TargetProject, TargetScope, ViewerRole } from "../types"
 
 // The day-range helpers moved to lib/day-range (Project cost uses them too); the popup's code
@@ -353,4 +354,22 @@ export function parseEntry(raw: string): number | null {
   if (!s) return null
   const n = Number(s)
   return Number.isFinite(n) && n >= 0 && n <= 1_000_000_000 ? n : null
+}
+
+/** One "Update day" row as typed: nothing to send, what it sends, or why it can't. */
+export type EntryCheck =
+  | { kind: "empty" }
+  | { kind: "ok"; value: number; orders: number | null }
+  | { kind: "invalid"; error: string }
+
+/** Units are what the row sends; orders are optional beside them, and never more than the units. */
+export function checkEntry(units: string, orders: string): EntryCheck {
+  const count = ordersFromInput(orders)
+  if (units.trim() === "") {
+    return count === null ? { kind: "empty" } : { kind: "invalid", error: "Enter the units too." }
+  }
+  const value = parseEntry(units)
+  if (value === null) return { kind: "invalid", error: "Enter a number, 0 or more." }
+  const problem = ordersError(count, value)
+  return problem ? { kind: "invalid", error: problem } : { kind: "ok", value, orders: count }
 }

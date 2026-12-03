@@ -22,7 +22,10 @@ export interface TargetResult {
   id: string
   /** yyyy-MM-dd: the day the number is for. */
   recordedFor: string
+  /** Units: what the goal counts. */
   value: number
+  /** The orders those units came in (a trio pack = 3 units, 1 order). Null: not given, or Meta. */
+  orders: number | null
   note: string | null
   /** Who typed it in; "Meta Ads" for a synced day. */
   enteredByName: string | null
@@ -44,8 +47,12 @@ export interface TargetPart {
   /** Shown on the viewer's Mine tab. */
   mine: boolean
   metricLabel: string | null
+  /** Target units. */
   targetValue: number | null
+  /** Achieved units. */
   actualValue: number
+  /** The orders the achieved units came in. Null when no entry gave orders (and on Meta parts). */
+  ordersValue: number | null
   /** Where it should be by today at a steady rate. */
   paceValue: number | null
   /** 0-100, the Goals tab's own figure. */
@@ -77,8 +84,12 @@ export interface TargetGoal {
   id: string
   title: string
   metricLabel: string
+  /** Target units. */
   targetValue: number
+  /** Achieved units. */
   actualValue: number
+  /** Its parts' orders added up. Null when none of them has any. */
+  ordersValue: number | null
   paceValue: number | null
   progress: number
   status: GoalStatusValue

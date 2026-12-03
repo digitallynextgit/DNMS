@@ -22,6 +22,7 @@ import {
   type GoalPeriod,
 } from "../lib/goal-periods"
 import { formatMonth } from "../lib/calendar-months"
+import { ordersError, ordersText } from "../lib/goal-results"
 import { projectHref } from "../lib/project-href"
 import { canManageProject } from "./project-access"
 
@@ -168,12 +169,15 @@ async function goalForResults(projectId: string, goalId: string) {
   return goal
 }
 
-/** "180 orders for the week of 5 Oct". Owners until a week after the month ends; managers any time. */
+/**
+ * "180 units in 60 orders for the week of 5 Oct". Owners until a week after the month ends; managers
+ * any time.
+ */
 export async function addGoalResult(
   session: Session,
   projectId: string,
   goalId: string,
-  input: { value?: unknown; recordedFor?: unknown; note?: unknown },
+  input: { value?: unknown; orders?: unknown; recordedFor?: unknown; note?: unknown },
 ): Promise<{ id: string }> {
   const goal = await goalForResults(projectId, goalId)
   const who = await mayEnterResults(session, projectId, goal)
@@ -197,6 +201,13 @@ export async function addGoalResult(
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > MAX_RESULT) {
     throw new ValidationError("A result is a number, 0 or more.")
   }
+  // Optional: blank (null) when the goal doesn't count orders or they weren't given.
+  const orders = input.orders ?? null
+  if (orders !== null && typeof orders !== "number") {
+    throw new ValidationError("Orders is a whole number, 0 or more.")
+  }
+  const ordersProblem = ordersError(orders, value)
+  if (ordersProblem) throw new ValidationError(ordersProblem)
   const day = parseDay(input.recordedFor)
   if (day > latestCalendarDay()) throw new ValidationError("A result can't be for a future day.")
   const w = resultWindow(goal)
@@ -214,14 +225,14 @@ export async function addGoalResult(
 
   return db.$transaction(async (tx) => {
     const row = await tx.projectGoalResult.create({
-      data: { goalId, recordedFor: day, value, note, enteredById: session.user.id },
+      data: { goalId, recordedFor: day, value, orders, note, enteredById: session.user.id },
       select: { id: true },
     })
     await tx.projectGoalEvent.create({
       data: {
         goalId,
         type: "EDITED",
-        reason: `Result added: ${value.toLocaleString("en-IN")} ${goal.metricLabel} for ${ymd(day)}${note ? ` (${note})` : ""}`,
+        reason: `Result added: ${value.toLocaleString("en-IN")} ${goal.metricLabel}${orders !== null ? ` in ${ordersText(orders)}` : ""} for ${ymd(day)}${note ? ` (${note})` : ""}`,
         actorId: session.user.id,
       },
     })
@@ -239,7 +250,7 @@ export async function deleteGoalResult(
   const goal = await goalForResults(projectId, goalId)
   const result = await db.projectGoalResult.findFirst({
     where: { id: resultId, goalId },
-    select: { id: true, value: true, recordedFor: true, enteredById: true },
+    select: { id: true, value: true, orders: true, recordedFor: true, enteredById: true },
   })
   if (!result) throw new NotFoundError("Result")
   const who = await mayEnterResults(session, projectId, goal)
@@ -255,8 +266,7 @@ export async function deleteGoalResult(
       data: {
         goalId,
         type: "EDITED",
-        reason:
-          `Result removed: ${result.value.toLocaleString("en-IN")} ${goal.metricLabel ?? ""} for ${ymd(result.recordedFor)}`.trim(),
+        reason: `Result removed: ${`${result.value.toLocaleString("en-IN")} ${goal.metricLabel ?? ""}`.trim()}${result.orders !== null ? ` in ${ordersText(result.orders)}` : ""} for ${ymd(result.recordedFor)}`,
         actorId: session.user.id,
       },
     })
