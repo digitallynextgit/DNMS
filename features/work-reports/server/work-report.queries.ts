@@ -3,15 +3,7 @@ import "server-only"
 import { db } from "@/server/db"
 import { SHORT_LEAVE_DAYS } from "@/lib/utils"
 import { ADHOC_LABEL } from "@/features/projects/lib/task-permissions"
-import {
-  attendanceWindow,
-  computeTaskHours,
-  istDayKey,
-  istInstant,
-  round1,
-  type ClockPeriod,
-  type DayWindow,
-} from "../lib/work-hours"
+import { istDayKey, istInstant, round1 } from "../lib/work-hours"
 import {
   cleanTitle,
   daysOf,
@@ -166,7 +158,9 @@ export async function loadWorkReport(input: LoadWorkReportInput): Promise<WorkRe
             },
           },
           { completedAt: { gte: rangeStart, lt: rangeEnd } },
-          { status: { in: [...OPEN_STATUSES] }, dueDate: { gte: fromDate, lte: toDate } },
+          // Allocated hours are read off the due day, so a task due in range counts even when
+          // it was closed outside it and its clock never ran.
+          { dueDate: { gte: fromDate, lte: toDate } },
           { status: "IN_PROGRESS" },
         ],
       },
@@ -180,10 +174,6 @@ export async function loadWorkReport(input: LoadWorkReportInput): Promise<WorkRe
         assigneeId: true,
         project: { select: { name: true } },
         _count: { select: { resumeTasks: true } },
-        statusPeriods: {
-          where: { status: "IN_PROGRESS", startedAt: { gte: rangeStart, lt: rangeEnd } },
-          select: { startedAt: true, endedAt: true },
-        },
       },
     }),
     db.project.findMany({ select: { id: true, name: true, code: true } }),
@@ -248,22 +238,21 @@ export async function loadWorkReport(input: LoadWorkReportInput): Promise<WorkRe
     const myLogs = new Map(
       logs.filter((l) => l.employeeId === emp.id).map((l) => [dateKey(l.date), l]),
     )
-    const windows = new Map<string, DayWindow>()
-    for (const [d, l] of myLogs) windows.set(d, attendanceWindow(d, l))
-
-    const clockDays = new Set(
+    const workDays = new Set(
       calendar.filter((d) => !(leaveByDay.get(d) && !leaveByDay.get(d)!.half)),
     )
-    const periods: ClockPeriod[] = myTasks.flatMap((t) =>
-      t.statusPeriods.map((p) => ({ taskId: t.id, startedAt: p.startedAt, endedAt: p.endedAt })),
-    )
-    const { byDay, capped } = computeTaskHours({
-      periods,
-      estimates: new Map(myTasks.map((t) => [t.id, t.estimatedHours])),
-      workingDays: clockDays,
-      windows,
-      now,
-    })
+    // Hours are what a task was allocated, not what its clock ran: a timer left open on one
+    // project no longer swallows the day. The allocation lands on the task's due day.
+    const byDay = new Map<string, Map<string, number>>()
+    for (const t of myTasks) {
+      const hours = t.estimatedHours ?? 0
+      if (hours <= 0) continue
+      const day = t.dueDate ? dateKey(t.dueDate) : t.completedAt ? istDayKey(t.completedAt) : null
+      if (!day || !workDays.has(day)) continue
+      const row = byDay.get(day) ?? new Map<string, number>()
+      row.set(t.id, (row.get(t.id) ?? 0) + hours)
+      byDay.set(day, row)
+    }
 
     const doneInRange = myTasks.filter(
       (t) => t.completedAt && t.completedAt >= rangeStart && t.completedAt < rangeEnd,
@@ -380,13 +369,8 @@ export async function loadWorkReport(input: LoadWorkReportInput): Promise<WorkRe
         due: t.dueDate ? dateKey(t.dueDate) : null,
       }))
 
-    const cappedClocks: CappedClock[] = capped.map((c) => ({
-      date: c.day,
-      project: projectOf.get(c.taskId)!,
-      task: titleOf.get(c.taskId)!,
-      leftRunningHours: c.leftRunningHours,
-      countedHours: c.countedHours,
-    }))
+    // Nothing to flag: the report no longer reads the task clock at all.
+    const cappedClocks: CappedClock[] = []
 
     const officeLogs = calendar
       .map((d) => myLogs.get(d))
