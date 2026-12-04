@@ -36,6 +36,7 @@ import {
   Wrench,
   Sparkles,
   Vote,
+  Calculator,
 } from "lucide-react"
 
 import { ADMIN_DOCUMENT_ROLES, PERMISSIONS, VOTE_MANAGER_ROLES } from "@/lib/constants"
@@ -57,6 +58,8 @@ export interface NavItem {
   roles?: readonly string[]
   children?: NavChild[]
   badge?: "pending-resignations" | "unread-notifications" | "unread-chat" | "pending-clearances"
+  /** Shown only to people who have this (checked per user in the sidebar, not by permission). */
+  requires?: "salary-structure"
 }
 
 // Self-service links with no permission gate: every user sees their own view.
@@ -65,6 +68,13 @@ export const EMPLOYEE_ITEMS: NavItem[] = [
   { label: "My Attendance", href: "/attendance/me", icon: Clock },
   { label: "My Leave", href: "/leave", icon: CalendarDays },
   { label: "My Payslips", href: "/payroll/me", icon: DollarSign },
+  // Their own By person card from Project cost. Hidden until HR adds their salary structure.
+  {
+    label: "My Project Cost",
+    href: "/cost/me",
+    icon: Calculator,
+    requires: "salary-structure",
+  },
   { label: "My Performance", href: "/performance/me", icon: Star },
   // Ungated: anyone can raise a flag; the page shows each person only what they may see.
   { label: "Own Your Deadline", href: "/oyd", icon: Flag },

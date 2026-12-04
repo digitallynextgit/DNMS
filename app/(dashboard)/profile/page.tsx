@@ -52,7 +52,7 @@ import {
   useScorecard,
   useWeeklyReview,
 } from "@/features/joinee-scorecard"
-import { MyCostPanel, useMyCost } from "@/features/cost"
+import { MyCostPanel, useHasSalaryStructure } from "@/features/cost"
 import { useEmployee } from "@/features/employees"
 import { formatDate } from "@/lib/utils"
 import { getProbationStatus } from "@/features/employees"
@@ -98,8 +98,7 @@ export default function ProfilePage() {
   const { data: weeklyData } = useWeeklyReview(userId)
   const hasWeeklyReview = !!weeklyData?.review
   // Their own Project cost: only once HR has added a salary structure. Same query the tab opens on.
-  const { data: myCost } = useMyCost(undefined, !!userId)
-  const hasCost = !!myCost?.hasSalary
+  const hasCost = useHasSalaryStructure(!!userId)
 
   const [pwForm, setPwForm] = useState({
     currentPassword: "",

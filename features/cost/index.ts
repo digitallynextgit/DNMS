@@ -1,7 +1,7 @@
 export { CostBoard } from "./components/cost-board"
 export { CostPage } from "./components/cost-page"
 export { MyCostPanel } from "./components/my-cost-panel"
-export { useMyCost } from "./hooks/use-cost"
+export { useHasSalaryStructure, useMyCost } from "./hooks/use-cost"
 export {
   costPerHour,
   formatHours,

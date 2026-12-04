@@ -1111,9 +1111,9 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
     methods: {
       GET: {
         guard: "withSession",
-        doc: "The signed-in person's own project cost (their profile's Project cost tab): the By person card from Project cost for themselves only - their hours per project from My Work, their pay for the days split by those hours, and the fixed cost their hours on active projects carry. Only for someone with a salary structure. Note: Returns { from, to, hasSalary, person (the same shape as one of GET /api/cost/board's people, or null), fixedMonths }. hasSalary false: no salary structure yet - nothing else is returned. Never returns anyone else's figures.",
+        doc: "The signed-in person's own project cost (My Project Cost, and the Project cost tab on their profile): the By person card from Project cost for themselves only - their hours per project from My Work, their pay for the days split by those hours, and the fixed cost their hours on active projects carry. Only for someone with a salary structure. Note: Returns { from, to, hasSalary, person (the same shape as one of GET /api/cost/board's people, or null), fixedMonths }. hasSalary false: no salary structure yet - nothing else is returned. Never returns anyone else's figures.",
         queryHelp:
-          "from, to: YYYY-MM-DD, both or neither, at most 366 days apart. With none, this week from Monday to today.",
+          "from, to: YYYY-MM-DD, both or neither, at most 366 days apart. With none, this week from Monday to today. summary=1: only { hasSalary }, whether they have a salary structure (nothing priced).",
         keywords: [
           "my project cost",
           "my cost",

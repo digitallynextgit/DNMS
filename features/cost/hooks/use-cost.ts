@@ -42,6 +42,22 @@ export function useMyCost(range?: DayRange, enabled = true) {
   })
 }
 
+/**
+ * Whether they have a salary structure: shows the My Project Cost link and the Project cost tabs.
+ * A light check (nothing priced), read rarely - HR adds a structure once.
+ */
+export function useHasSalaryStructure(enabled = true) {
+  const q = useQuery({
+    queryKey: ["cost-me", "has-salary"] as const,
+    queryFn: async () =>
+      (await apiFetch<{ data: { hasSalary: boolean } }>("/api/cost/me?summary=1")).data,
+    enabled,
+    staleTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+  })
+  return q.data?.hasSalary === true
+}
+
 export function useFixedCost(month: string, enabled = true) {
   return useQuery({
     queryKey: ["fixed-cost", month] as const,

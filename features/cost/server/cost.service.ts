@@ -158,6 +158,22 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
 }
 
 /**
+ * Whether the signed-in person has a salary structure: what decides if their My Project Cost link
+ * and tabs show. One cheap read, nothing priced.
+ */
+export async function getMySalaryCheck(
+  session: Session,
+): Promise<ActionResult<{ hasSalary: boolean }>> {
+  return runAction(async () => {
+    const structure = await db.salaryStructure.findFirst({
+      where: { employeeId: session.user.id, employee: VISIBLE_EMPLOYEE_FILTER },
+      select: { id: true },
+    })
+    return ok({ hasSalary: structure !== null })
+  })
+}
+
+/**
  * Their own Project cost tab: the By person card for the signed-in person only - their pay and the
  * fixed cost their hours carry, split across their projects. Only for someone with a salary
  * structure; anyone else gets `hasSalary: false` and nothing more.

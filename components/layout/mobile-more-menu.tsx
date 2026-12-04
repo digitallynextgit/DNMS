@@ -26,6 +26,8 @@ import { EMPLOYEE_STATUS_COLORS, EMPLOYEE_STATUS_LABELS } from "@/lib/constants"
 import { Badge } from "@/components/ui/badge"
 import { useEmployee } from "@/features/employees/hooks/use-employees"
 import { usePendingResignationCount } from "@/features/resignations"
+// The hook alone, not the cost barrel, which would pull the cost board into the menu.
+import { useHasSalaryStructure } from "@/features/cost/hooks/use-cost"
 import { useUnreadNotificationCount } from "@/hooks/use-unread-notifications"
 import { useUnreadChatCount } from "@/hooks/use-unread-chat"
 import { useMyClearanceCount } from "@/features/hr-checklists"
@@ -88,7 +90,7 @@ function Row({
 /** One titled card of links; renders nothing when the user can see none. */
 function Group({
   title,
-  items,
+  items: allItems,
   permissions,
   roles,
 }: {
@@ -97,6 +99,9 @@ function Group({
   permissions: string[]
   roles: string[]
 }) {
+  // Per-person links (My Project Cost): asked about only in a group that has one.
+  const hasSalary = useHasSalaryStructure(allItems.some((i) => i.requires === "salary-structure"))
+  const items = allItems.filter((i) => i.requires !== "salary-structure" || hasSalary)
   // A phone menu is a flat list: a parent becomes its children (prefixed by the parent).
   const rows: {
     href: string

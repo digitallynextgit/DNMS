@@ -137,7 +137,7 @@ vi.mock("@/server/db", () => ({
 
 vi.mock("@/lib/permissions", () => ({ hasPermission: () => false }))
 
-import { getBoard, getMyCost } from "./cost.service"
+import { getBoard, getMyCost, getMySalaryCheck } from "./cost.service"
 import { weeklyCostAfterLop } from "../lib/cost"
 import type { CostBoard } from "../types"
 
@@ -436,6 +436,11 @@ describe("their own Project cost tab", () => {
       ok: true,
       data: { from: WEEK, to: "2026-11-29", hasSalary: false, person: null, fixedMonths: [] },
     })
+  })
+
+  it("says, cheaply, whether the link and tabs show", async () => {
+    expect(await getMySalaryCheck(as("a"))).toEqual({ ok: true, data: { hasSalary: true } })
+    expect(await getMySalaryCheck(as("b"))).toEqual({ ok: true, data: { hasSalary: false } })
   })
 
   it("defaults to this week so far", async () => {

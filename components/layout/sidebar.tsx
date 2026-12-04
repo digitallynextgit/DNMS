@@ -24,6 +24,8 @@ import {
 } from "@/lib/nav"
 import { usePendingResignationCount } from "@/features/resignations"
 import { useMyClearanceCount } from "@/features/hr-checklists"
+// The hook alone, not the cost barrel, which would pull the cost board into every page's sidebar.
+import { useHasSalaryStructure } from "@/features/cost/hooks/use-cost"
 import { useUnreadNotificationCount } from "@/hooks/use-unread-notifications"
 import { useUnreadChatCount } from "@/hooks/use-unread-chat"
 
@@ -307,7 +309,7 @@ interface SidebarSectionProps {
 // When collapsed, the label becomes a thin divider (except for the first section).
 function SidebarSection({
   label,
-  items,
+  items: allItems,
   isCollapsed,
   permissions,
   roles,
@@ -315,6 +317,9 @@ function SidebarSection({
   openKey,
   onToggle,
 }: SidebarSectionProps) {
+  // Per-person links (My Project Cost): asked about only in a section that has one.
+  const hasSalary = useHasSalaryStructure(allItems.some((i) => i.requires === "salary-structure"))
+  const items = allItems.filter((i) => i.requires !== "salary-structure" || hasSalary)
   if (!items.some((item) => isItemVisible(item, permissions, roles))) return null
   const group = label.toLowerCase()
 
