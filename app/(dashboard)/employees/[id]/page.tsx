@@ -18,8 +18,10 @@ import {
   ClipboardCheck,
   ListChecks,
   ClipboardList,
+  Calculator,
 } from "lucide-react"
 import { Link } from "@/components/tenant-link"
+import { MyCostPanel, useMyCost } from "@/features/cost"
 import { EmployeeLeaveTab } from "@/features/employees"
 import { EmployeeSalaryTab } from "@/features/employees"
 import { EmployeeTaskAccess } from "@/features/employees"
@@ -104,6 +106,10 @@ export default function EmployeeProfilePage({ params }: { params: Promise<{ id: 
   const { data, isLoading, error } = useEmployee(id)
   const { can, userId } = usePermissions()
   const [uploadOpen, setUploadOpen] = useState(false)
+  // Their own page only: what they cost each project, once HR has added a salary structure.
+  const isSelf = !!userId && userId === id
+  const { data: myCost } = useMyCost(undefined, isSelf)
+  const showCost = isSelf && !!myCost?.hasSalary
 
   if (isLoading) return <ProfileSkeleton />
 
@@ -263,6 +269,7 @@ export default function EmployeeProfilePage({ params }: { params: Promise<{ id: 
               label: "Weekly Review",
               icon: CalendarCheck,
             },
+            showCost && { value: "project-cost", label: "Project cost", icon: Calculator },
           ]}
         />
 
@@ -474,6 +481,11 @@ export default function EmployeeProfilePage({ params }: { params: Promise<{ id: 
         {canSeeWeeklyReview && (
           <TabsContent value="weekly-review">
             <WeeklyReview employeeId={emp.id} />
+          </TabsContent>
+        )}
+        {showCost && (
+          <TabsContent value="project-cost">
+            <MyCostPanel />
           </TabsContent>
         )}
       </Tabs>
