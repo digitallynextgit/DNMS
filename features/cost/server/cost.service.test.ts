@@ -21,9 +21,13 @@ const PEOPLE: Record<string, { id: string; firstName: string; lastName: string }
   f: { id: "f", firstName: "Farah", lastName: "W" },
   g: { id: "g", firstName: "Gopal", lastName: "X" },
 }
-const PROJECTS: Record<string, { id: string; name: string; shortName: string }> = {
-  p: { id: "p", name: "Project P", shortName: "P" },
-  q: { id: "q", name: "Project Q", shortName: "Q" },
+// P earns 20,000 (set on its Overview); Q has no earnings set.
+const PROJECTS: Record<
+  string,
+  { id: string; name: string; shortName: string; earnings: number | null }
+> = {
+  p: { id: "p", name: "Project P", shortName: "P", earnings: 20000 },
+  q: { id: "q", name: "Project Q", shortName: "Q", earnings: null },
 }
 
 let tasks: Task[] = []
@@ -446,5 +450,71 @@ describe("their own Project cost tab", () => {
   it("defaults to this week so far", async () => {
     const r = await getMyCost({}, as("a"))
     expect(r.ok && r.data).toMatchObject({ from: NEXT, to: "2026-12-03" })
+  })
+})
+
+describe("earnings and profitability", () => {
+  const rowOf = (b: CostBoard, id: string, project: string | null) =>
+    personIn(b, id)!.rows.find((r) => r.project.id === project)!
+
+  it("puts the project's earnings on each of its rows, profitability = earnings - total", async () => {
+    fixedMonths = [NOV]
+    const b = await board({ week: WEEK })
+    // Asha on P: pay 6,000 + fixed 4,000 = 10,000 against P's 20,000.
+    expect(rowOf(b, "a", "p")).toMatchObject({ total: 10000, earnings: 20000, profit: 10000 })
+    // Chirag on P: the same 20,000 on his row too.
+    const c = rowOf(b, "c", "p")
+    expect(c.earnings).toBe(20000)
+    expect(c.profit).toBe(Math.round((20000 - c.total) * 100) / 100)
+  })
+
+  it("leaves earnings and profitability empty where none is set, and on no-project hours", async () => {
+    const b = await board({ week: WEEK })
+    expect(rowOf(b, "a", "q")).toMatchObject({ earnings: null, profit: null })
+    expect(rowOf(b, "a", null)).toMatchObject({ earnings: null, profit: null })
+  })
+
+  it("counts a project's earnings once in By project, against everyone's cost on it", async () => {
+    fixedMonths = [NOV]
+    const b = await board({ week: WEEK })
+    const p = b.byProject.find((r) => r.project.id === "p")!
+    const people = rowOf(b, "a", "p").total + rowOf(b, "c", "p").total
+    expect(p.total).toBe(Math.round(people * 100) / 100)
+    expect(p.earnings).toBe(20000)
+    expect(p.profit).toBe(Math.round((20000 - p.total) * 100) / 100)
+    expect(b.byProject.find((r) => r.project.id === "q")).toMatchObject({
+      earnings: null,
+      profit: null,
+    })
+  })
+
+  it("shows a loss as a negative profitability", async () => {
+    PROJECTS.p!.earnings = 500
+    try {
+      const b = await board({ week: WEEK })
+      // 500 earned against 6,000 of Asha's pay on P.
+      expect(rowOf(b, "a", "p")).toMatchObject({ total: 6000, earnings: 500, profit: -5500 })
+    } finally {
+      PROJECTS.p!.earnings = 20000
+    }
+  })
+
+  it("shows a manager no earnings or profitability", async () => {
+    managerOf = { a: "boss" }
+    const b = await board({ week: WEEK }, MANAGER)
+    for (const r of personIn(b, "a")!.rows)
+      expect(r).toMatchObject({ earnings: null, profit: null })
+    expect(b.byProject.every((r) => r.earnings === null && r.profit === null)).toBe(true)
+  })
+
+  it("shows the same earnings and profitability on their own My Project Cost", async () => {
+    fixedMonths = [NOV]
+    const r = await getMyCost({ from: WEEK, to: "2026-11-29" }, {
+      user: { id: "a", roles: ["employee"] },
+    } as unknown as Session)
+    expect(r.ok && r.data.person?.rows.find((x) => x.project.id === "p")).toMatchObject({
+      earnings: 20000,
+      profit: 10000,
+    })
   })
 })

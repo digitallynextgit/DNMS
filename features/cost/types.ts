@@ -23,6 +23,13 @@ export interface CostRow {
   total: number
   /** total / hours. */
   costPerHour: number | null
+  /**
+   * What the company earns from the project (set on the project's Overview). The same figure on
+   * every row of that project. Null: not set, the no-project row, or a viewer without money.
+   */
+  earnings: number | null
+  /** Profitability: earnings - total. Null with no earnings. */
+  profit: number | null
 }
 
 /** One person's days in the range, already split, week by week. */
@@ -99,6 +106,17 @@ export interface MyCost {
   /** Null with no salary structure, or when they weren't employed on these days. */
   person: PersonCost | null
   fixedMonths: FixedMonthSummary[]
+}
+
+/** GET/PUT /api/projects/[id]/earnings: what the company earns from a project. */
+export interface ProjectEarnings {
+  projectId: string
+  /** Rupees. Null: not set. */
+  earnings: number | null
+  updatedAt: string | null
+  updatedByName: string | null
+  /** Admins, HR and payroll may change it. */
+  canEdit: boolean
 }
 
 /** A project offered in the "active projects" list. */

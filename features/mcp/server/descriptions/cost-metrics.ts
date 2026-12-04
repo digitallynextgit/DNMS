@@ -19,7 +19,7 @@ export const COST_METRICS: DescriptionMap = {
       "people cost",
     ],
     notes:
-      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), fixed (fixed cost on their hours), projectHours, overheadHours, totalHours, allocated, unallocated (pay not charged to any project), rows: [{ project, hours, cost (pay), fixed, total, costPerHour (total / hours) }] }], byProject, totals { projectHours, overheadHours, allocated, unallocated, fixed (fixed cost charged), fixedForDays (the office's fixed cost for these working days) }, fixedMonths: [{ month, source saved|carried|none, sourceMonth, total, projects, workingDays, perHour, forDays }], fixedSkipped: [{ project, hours }] (hours on projects not ticked as active: no fixed cost), withoutSalary: [{ person, hours }], canSeeMoney }. Fixed cost: each hour on a project ticked as active that month costs month total / (active projects x working days x 8), on top of pay (see GET /api/cost/fixed). With money (HR or payroll), people is everyone with a salary structure who was employed on these days, hours or not; anyone who logged hours with no salary structure is left out of every figure and listed in withoutSalary instead - never estimated. Today's salary structure prices every day asked for. canSeeMoney false (a manager, say): only the viewer's own people who logged hours, every cost and fixed 0 and cost null - only the hours are real, do not read the zeros as free work.",
+      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), fixed (fixed cost on their hours), projectHours, overheadHours, totalHours, allocated, unallocated (pay not charged to any project), rows: [{ project, hours, cost (pay), fixed, total, costPerHour (total / hours), earnings (what the project earns, set on its Overview; null = not set), profit (earnings - total; null without earnings) }] }], byProject (each project once: its earnings once, profit = earnings - everyone's total on it), totals { projectHours, overheadHours, allocated, unallocated, fixed (fixed cost charged), fixedForDays (the office's fixed cost for these working days) }, fixedMonths: [{ month, source saved|carried|none, sourceMonth, total, projects, workingDays, perHour, forDays }], fixedSkipped: [{ project, hours }] (hours on projects not ticked as active: no fixed cost), withoutSalary: [{ person, hours }], canSeeMoney }. Fixed cost: each hour on a project ticked as active that month costs month total / (active projects x working days x 8), on top of pay (see GET /api/cost/fixed). With money (HR or payroll), people is everyone with a salary structure who was employed on these days, hours or not; anyone who logged hours with no salary structure is left out of every figure and listed in withoutSalary instead - never estimated. Today's salary structure prices every day asked for. canSeeMoney false (a manager, say): only the viewer's own people who logged hours, every cost and fixed 0 and cost null - only the hours are real, do not read the zeros as free work.",
   },
 
   "GET /api/cost/me": {
@@ -60,7 +60,29 @@ export const COST_METRICS: DescriptionMap = {
     body: "{ month (required): YYYY-MM; items (required, 1-30): [{ name: string (1-80, unique), amount: rupees >= 0 }]; projectIds (required): ids of existing projects, no repeats (may be empty) }",
     keywords: ["set fixed cost", "change rent", "edit fixed cost", "tick active projects"],
     notes:
-      "Send the full list each time: rows and projects not sent are removed for that month. Read GET /api/cost/fixed first and change only what is asked. Returns the month as GET /api/cost/fixed does. Recorded in the audit log.",
+      "Send the full list each time: rows and projects not sent are removed for that month. Read GET /api/cost/fixed first and change only what is asked. Returns the month as GET /api/cost/fixed does. Recorded in the audit log. RUDIONE and LEOCYM count as one project: ticking either ticks both.",
+  },
+
+  "GET /api/projects/[id]/earnings": {
+    summary:
+      "What the company earns from a project (set on the project's Overview), used by Project cost: profitability = earnings - total cost. Admins, HR and payroll only, whether or not they are on the project.",
+    keywords: [
+      "project earnings",
+      "earnings",
+      "profitability",
+      "project revenue",
+      "what does this project earn",
+    ],
+    notes:
+      "[id] is the project id or slug. Returns { projectId, earnings (rupees, null = not set), updatedAt, updatedByName, canEdit }.",
+  },
+
+  "PUT /api/projects/[id]/earnings": {
+    summary:
+      "Set or clear what the company earns from a project. Project cost shows it on every row of that project, with profitability = earnings - total. Admins, HR and payroll only.",
+    body: "{ earnings (required): rupees >= 0, or null to clear }",
+    keywords: ["set project earnings", "change earnings", "clear earnings"],
+    notes: "Returns the project's earnings as GET does. Recorded in the audit log.",
   },
 
   "GET /api/projects/[id]/metrics": {

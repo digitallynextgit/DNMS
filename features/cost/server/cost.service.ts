@@ -14,6 +14,7 @@ import {
   mergeSplits,
   mondayOf,
   monthlyCost,
+  profitOf,
   partOfWeek,
   splitWeek,
   weekSlices,
@@ -77,9 +78,9 @@ const PERSON_SELECT = {
   designation: { select: { title: true } },
 } as const
 
-const PROJECT_SELECT = { id: true, name: true, shortName: true } as const
+const PROJECT_SELECT = { id: true, name: true, shortName: true, earnings: true } as const
 
-type ProjectRow = { id: string; name: string; shortName: string | null }
+type ProjectRow = { id: string; name: string; shortName: string | null; earnings: number | null }
 type PersonRow = {
   id: string
   firstName: string
@@ -391,22 +392,30 @@ async function rangeCost(
 
     const total = mergeSplits(splits)
     const priced = payee.monthly !== null
+    // What the project earns (its Overview), shown only where money is shown.
+    const earningsOf = (projectId: string | null) =>
+      priced && projectId ? (projects.get(projectId)?.earnings ?? null) : null
     const rows = total.rows.map((r): CostRow => {
       const pay = priced ? r.cost : 0
       const fixedCost = r.projectId ? round2(fixedBy.get(r.projectId)?.fixed ?? 0) : 0
+      const rowTotal = round2(pay + fixedCost)
+      const earnings = earningsOf(r.projectId)
       return {
         project: projectOf(r.projectId ? projects.get(r.projectId) : null),
         hours: r.hours,
         cost: pay,
         fixed: fixedCost,
-        total: round2(pay + fixedCost),
+        total: rowTotal,
         costPerHour: priced ? costPerHour(pay + fixedCost, r.hours) : null,
+        earnings,
+        profit: profitOf(earnings, rowTotal),
       }
     })
     // Every project with fixed cost has a pay row already; this only guards against a gap.
     for (const [projectId, f] of fixedBy) {
       if (rows.some((r) => r.project.id === projectId)) continue
       const fixedCost = round2(f.fixed)
+      const earnings = earningsOf(projectId)
       rows.push({
         project: projectOf(projects.get(projectId)),
         hours: round2(f.hours),
@@ -414,6 +423,8 @@ async function rangeCost(
         fixed: fixedCost,
         total: fixedCost,
         costPerHour: priced ? costPerHour(fixedCost, f.hours) : null,
+        earnings,
+        profit: profitOf(earnings, fixedCost),
       })
     }
     people.push({
@@ -477,7 +488,10 @@ function rollUp(people: readonly PersonCost[]): CostRow[] {
       }
     }
   }
-  return [...by.values()].sort((a, b) => b.total - a.total || b.hours - a.hours)
+  // A project earns its figure once: its profitability is earnings less everyone's cost on it.
+  return [...by.values()]
+    .map((r) => ({ ...r, profit: profitOf(r.earnings, r.total) }))
+    .sort((a, b) => b.total - a.total || b.hours - a.hours)
 }
 
 /** Which of these people the viewer may see at all. */

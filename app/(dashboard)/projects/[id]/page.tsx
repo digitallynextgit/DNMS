@@ -67,6 +67,8 @@ import { ProjectLogo } from "@/features/projects/components/project-logo"
 import { ProjectServicesPanel } from "@/features/projects/components/project-services-panel"
 import { ProjectDescription } from "@/features/projects/components/project-description"
 import { projectHref } from "@/features/projects/lib/project-href"
+// The card alone, not the cost barrel, which would pull the cost board into every project page.
+import { ProjectEarningsCard } from "@/features/cost/components/project-earnings-card"
 import {
   ProjectTabsBar,
   type ProjectTabItem,
@@ -495,6 +497,10 @@ export default function ProjectDetailPage() {
                 : []),
             ]}
           />
+
+          {/* What the company earns from it, for Project cost's profitability. Admins, HR and payroll
+              only: the card renders nothing for anyone else. */}
+          <ProjectEarningsCard projectId={project.id} />
 
           <Card>
             <CardContent className="space-y-4 p-5">

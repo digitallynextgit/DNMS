@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest"
 import {
   costPerHour,
   formatMoney,
+  formatSignedMoney,
   hoursByProject,
+  profitOf,
+  rowTotals,
+  type RowFigures,
   idleWeek,
   mergeSplits,
   mondayOf,
@@ -304,5 +308,63 @@ describe("money", () => {
   it("groups the Indian way and drops the paisa", () => {
     expect(formatMoney(121000)).toBe("₹1,21,000")
     expect(formatMoney(27923.08)).toBe("₹27,923")
+  })
+})
+
+describe("earnings and profitability", () => {
+  it("is earnings less total, and nothing without earnings", () => {
+    expect(profitOf(500, 3600)).toBe(-3100)
+    expect(profitOf(5000, 3600)).toBe(1400)
+    expect(profitOf(3600, 3600)).toBe(0)
+    expect(profitOf(0, 1200.5)).toBe(-1200.5)
+    expect(profitOf(null, 3600)).toBeNull()
+  })
+
+  it("shows the sign: plus for profit, a minus sign for loss", () => {
+    expect(formatSignedMoney(1400)).toBe("+₹1,400")
+    expect(formatSignedMoney(-3100)).toBe("−₹3,100")
+    expect(formatSignedMoney(0)).toBe("₹0")
+    expect(formatSignedMoney(-0.4)).toBe("₹0")
+    expect(formatSignedMoney(123456.6)).toBe("+₹1,23,457")
+  })
+
+  const row = (over: Partial<RowFigures>): RowFigures => ({
+    hours: 0,
+    cost: 0,
+    fixed: 0,
+    total: 0,
+    earnings: null,
+    profit: null,
+    ...over,
+  })
+
+  it("adds every column into the Total row", () => {
+    const t = rowTotals([
+      row({ hours: 4, cost: 6000, fixed: 609.08, total: 6609.08, earnings: 500, profit: -6109.08 }),
+      row({ hours: 3, cost: 4500, fixed: 456.81, total: 4956.81, earnings: 8000, profit: 3043.19 }),
+      // The no-project row: hours, no money.
+      row({ hours: 1 }),
+    ])
+    expect(t).toEqual({
+      hours: 8,
+      cost: 10500,
+      fixed: 1065.89,
+      total: 11565.89,
+      earnings: 8500,
+      profit: -3065.89,
+    })
+  })
+
+  it("adds earnings and profitability only over rows that have earnings", () => {
+    const t = rowTotals([
+      row({ hours: 4, cost: 1000, total: 1000, earnings: 1500, profit: 500 }),
+      row({ hours: 2, cost: 800, total: 800 }),
+    ])
+    expect(t).toMatchObject({ total: 1800, earnings: 1500, profit: 500 })
+    expect(rowTotals([row({ hours: 2, cost: 800, total: 800 })])).toMatchObject({
+      earnings: null,
+      profit: null,
+    })
+    expect(rowTotals([])).toEqual(row({}))
   })
 })

@@ -1830,6 +1830,11 @@ model Project {
   startDate                 DateTime?     @map("start_date") @db.Date // "Onboarding Date" in UI
   endDate                   DateTime?     @map("end_date") @db.Date // deprecated - kept for back-compat
   budget                    Float?        @map("budget")
+  /// Project cost: what the company earns from this project, in rupees (set by admins and HR on the
+  /// project's Overview). Profitability on Project cost = earnings - total cost. Null = not set.
+  earnings                  Float?        @map("earnings")
+  earningsUpdatedAt         DateTime?     @map("earnings_updated_at")
+  earningsUpdatedById       String?       @map("earnings_updated_by_id")
   isArchived                Boolean       @default(false) @map("is_archived")
   createdAt                 DateTime      @default(now()) @map("created_at")
   updatedAt                 DateTime      @updatedAt @map("updated_at")

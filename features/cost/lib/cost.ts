@@ -299,6 +299,52 @@ export function costPerHour(cost: number, hours: number): number | null {
   return round2(cost / hours)
 }
 
+/** Largest earnings figure a project can be given (₹100 crore). */
+export const MAX_EARNINGS = 1_000_000_000
+
+/** Profitability: what the project earns less what it cost. Null when its earnings aren't set. */
+export function profitOf(earnings: number | null, total: number): number | null {
+  return earnings === null ? null : round2(earnings - total)
+}
+
+/** The figures a cost table's Total row adds up. */
+export interface RowFigures {
+  hours: number
+  cost: number
+  fixed: number
+  total: number
+  earnings: number | null
+  profit: number | null
+}
+
+/**
+ * A table's Total row: every column added up. Earnings and profitability only over the rows that
+ * have earnings set; null when none do, so "not set" never reads as 0.
+ */
+export function rowTotals(rows: readonly RowFigures[]): RowFigures {
+  const sum = (pick: (r: RowFigures) => number) => round2(rows.reduce((s, r) => s + pick(r), 0))
+  const withEarnings = rows.filter((r) => r.earnings !== null)
+  return {
+    hours: sum((r) => r.hours),
+    cost: sum((r) => r.cost),
+    fixed: sum((r) => r.fixed),
+    total: sum((r) => r.total),
+    earnings: withEarnings.length
+      ? round2(withEarnings.reduce((s, r) => s + r.earnings!, 0))
+      : null,
+    profit: withEarnings.length
+      ? round2(withEarnings.reduce((s, r) => s + (r.profit ?? 0), 0))
+      : null,
+  }
+}
+
+/** "+₹1,200", "−₹3,100" (a real minus sign), "₹0". */
+export function formatSignedMoney(value: number): string {
+  const rounded = Math.round(value)
+  if (rounded === 0) return "₹0"
+  return `${rounded > 0 ? "+" : "−"}₹${Math.abs(rounded).toLocaleString("en-IN")}`
+}
+
 /** Indian grouping, no decimals: money this size is never read to the paisa. */
 export function formatMoney(value: number): string {
   return `₹${Math.round(value).toLocaleString("en-IN")}`

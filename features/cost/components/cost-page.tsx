@@ -4,19 +4,14 @@ import { Building2, Calculator } from "lucide-react"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { TabsBar } from "@/components/shared/tabs-bar"
 import { useUrlState } from "@/hooks/use-url-state"
-import { usePermissions } from "@/features/admin/hooks/use-permissions"
-import { PERMISSIONS, SYSTEM_ROLES } from "@/lib/constants"
+import { useCanSeeMoney } from "../hooks/use-can-see-money"
 import { CostBoard } from "./cost-board"
 import { FixedCostPanel } from "./fixed-cost-panel"
 
-const MONEY_ROLES: string[] = [SYSTEM_ROLES.HR_MANAGER, SYSTEM_ROLES.ADMIN, SYSTEM_ROLES.ADMIN_]
-
 /** Project cost, and (for HR, payroll and admins) the Fixed cost behind it. */
 export function CostPage() {
-  const { roles, can, isLoading } = usePermissions()
+  const { money, isLoading } = useCanSeeMoney()
   const [tab, setTab] = useUrlState("tab", "cost")
-  // The same rule as the server's canSeeMoney; the server refuses everyone else anyway.
-  const money = roles.some((r) => MONEY_ROLES.includes(r)) || can(PERMISSIONS.PAYROLL_WRITE)
 
   if (isLoading) return null
   if (!money) return <CostBoard />

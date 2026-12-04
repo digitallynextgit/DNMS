@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { apiFetch } from "@/lib/api-fetch"
 import type { DayRange } from "@/lib/day-range"
-import type { CostBoard, FixedCostView, MyCost } from "../types"
+import type { CostBoard, FixedCostView, MyCost, ProjectEarnings } from "../types"
 
 const qs = (params: Record<string, string | undefined>) => {
   const s = new URLSearchParams()
@@ -66,6 +66,40 @@ export function useFixedCost(month: string, enabled = true) {
     enabled,
     staleTime: 30_000,
     placeholderData: keepPreviousData,
+  })
+}
+
+/** A project's earnings (its Overview). Only asked for by viewers who may see money. */
+export function useProjectEarnings(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["project-earnings", projectId] as const,
+    queryFn: async () =>
+      (await apiFetch<{ data: ProjectEarnings }>(`/api/projects/${projectId}/earnings`)).data,
+    enabled: enabled && !!projectId,
+    staleTime: 60_000,
+    retry: false,
+  })
+}
+
+/** Set or clear a project's earnings; Project cost re-reads. */
+export function useSaveProjectEarnings(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (earnings: number | null) =>
+      (
+        await apiFetch<{ data: ProjectEarnings }>(`/api/projects/${projectId}/earnings`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ earnings }),
+        })
+      ).data,
+    onSuccess: (view) => {
+      qc.setQueryData(["project-earnings", projectId], view)
+      void qc.invalidateQueries({ queryKey: ["cost-board"] })
+      void qc.invalidateQueries({ queryKey: ["cost-me"] })
+      toast.success(view.earnings === null ? "Earnings cleared" : "Earnings saved")
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't save the earnings"),
   })
 }
 
