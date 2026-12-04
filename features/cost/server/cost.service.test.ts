@@ -37,6 +37,9 @@ let managerOf: Record<string, string> = {}
 type Fixed = { month: string; items: { name: string; amount: number }[]; projectIds: string[] }
 let fixedMonths: Fixed[] = []
 let holidays: { day: string; name: string }[] = []
+// Earnings history: each change applies from its day.
+type Change = { projectId: string; earnings: number | null; from: string; at?: string }
+let earningsChanges: Change[] = []
 
 const day = (d: Date) => d.toISOString().slice(0, 10)
 const date = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
@@ -129,6 +132,18 @@ vi.mock("@/server/db", () => ({
           })),
       ),
     },
+    projectEarningsChange: {
+      findMany: vi.fn(async ({ where }: { where: { projectId: { in: string[] } } }) =>
+        earningsChanges
+          .filter((c) => where.projectId.in.includes(c.projectId))
+          .map((c) => ({
+            projectId: c.projectId,
+            earnings: c.earnings,
+            effectiveFrom: date(c.from),
+            changedAt: new Date(c.at ?? `${c.from}T06:00:00.000Z`),
+          })),
+      ),
+    },
     holiday: {
       findMany: vi.fn(async ({ where }: { where: { date: { gte: Date; lte: Date } } }) =>
         holidays
@@ -201,6 +216,8 @@ beforeEach(() => {
   managerOf = {}
   fixedMonths = []
   holidays = []
+  // P has earned 20,000 since 1 Nov; Q has no earnings.
+  earningsChanges = [{ projectId: "p", earnings: 20000, from: "2026-11-01" }]
 })
 
 describe("a week", () => {
@@ -489,14 +506,48 @@ describe("earnings and profitability", () => {
   })
 
   it("shows a loss as a negative profitability", async () => {
-    PROJECTS.p!.earnings = 500
-    try {
-      const b = await board({ week: WEEK })
-      // 500 earned against 6,000 of Asha's pay on P.
-      expect(rowOf(b, "a", "p")).toMatchObject({ total: 6000, earnings: 500, profit: -5500 })
-    } finally {
-      PROJECTS.p!.earnings = 20000
-    }
+    earningsChanges = [{ projectId: "p", earnings: 500, from: "2026-11-01" }]
+    const b = await board({ week: WEEK })
+    // 500 earned against 6,000 of Asha's pay on P.
+    expect(rowOf(b, "a", "p")).toMatchObject({ total: 6000, earnings: 500, profit: -5500 })
+  })
+
+  it("never rewrites earlier days when the figure changes later", async () => {
+    // Raised to 30,000 on Tuesday 1 Dec.
+    earningsChanges.push({ projectId: "p", earnings: 30000, from: "2026-12-01" })
+    // 23-29 Nov is before the change: still 20,000.
+    expect(rowOf(await board({ week: WEEK }), "a", "p").earnings).toBe(20000)
+    // Asha's 8h on P on 1 Dec: 30,000.
+    expect(rowOf(await board({ week: NEXT }), "a", "p").earnings).toBe(30000)
+  })
+
+  it("blends a range across a change by hours, so neither side moves", async () => {
+    earningsChanges.push({ projectId: "p", earnings: 30000, from: "2026-12-01" })
+    // Asha on P: 4h on 23 Nov at 20,000 and 8h on 1 Dec at 30,000.
+    const b = await board({ from: "2026-11-23", to: "2026-12-01" })
+    expect(rowOf(b, "a", "p").earnings).toBe(Math.round(((4 * 20000 + 8 * 30000) / 12) * 100) / 100)
+    // By project weighs everyone's hours: Asha 12h (above) and Chirag 8h on 23 Nov at 20,000.
+    const p = b.byProject.find((r) => r.project.id === "p")!
+    const asha = rowOf(b, "a", "p")
+    const chirag = rowOf(b, "c", "p")
+    const want = (asha.earnings! * asha.hours + chirag.earnings! * chirag.hours) / p.hours
+    expect(p.earnings).toBeCloseTo(want, 1)
+    expect(p.profit).toBe(Math.round((p.earnings! - p.total) * 100) / 100)
+  })
+
+  it("lets a project's first figure cover the days before it was set", async () => {
+    earningsChanges = [{ projectId: "p", earnings: 500, from: "2026-12-04" }]
+    expect(rowOf(await board({ week: WEEK }), "a", "p").earnings).toBe(500)
+  })
+
+  it("shows nothing after the figure is cleared", async () => {
+    earningsChanges.push({ projectId: "p", earnings: null, from: "2026-11-30" })
+    expect(rowOf(await board({ week: NEXT }), "a", "p")).toMatchObject({
+      earnings: null,
+      profit: null,
+    })
+    // Before the clearing day it still had 20,000.
+    expect(rowOf(await board({ week: WEEK }), "a", "p").earnings).toBe(20000)
   })
 
   it("shows a manager no earnings or profitability", async () => {

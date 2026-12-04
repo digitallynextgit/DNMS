@@ -320,7 +320,10 @@ function MoneyHeads() {
       <th className={th}>Pay</th>
       <th className={th}>Fixed</th>
       <th className={th}>Total</th>
-      <th className={th} title="What the company earns from the project (set on its Overview)">
+      <th
+        className={th}
+        title="What the company earns from the project (set on its Overview), at the figure in force on the days of these hours. A change applies from its day on; across a change, the figures are blended by hours."
+      >
         Earnings
       </th>
       <th className={th} title="Earnings − total">

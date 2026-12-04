@@ -1896,6 +1896,8 @@ model Project {
   metrics             ProjectMetric[]
   /// Months this project was ticked as active on Project cost > Fixed cost.
   fixedCostMonths     FixedCostProject[]
+  /// Every change to its earnings, each applying from the day it was made.
+  earningsChanges     ProjectEarningsChange[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, slug])
@@ -5598,6 +5600,30 @@ model FixedCostItem {
   @@index([monthId])
   @@index([tenantId])
   @@map("fixed_cost_items")
+}
+
+/// One change to a project's earnings (Project > Overview > Earnings). It applies from effectiveFrom,
+/// the India day it was made; earlier days keep the figure they had, so past Project cost doesn't
+/// move. A project's first figure also covers the days before it (there was none). Newest change on
+/// the same day wins. Never edited or deleted: it is the history behind the clock icon.
+model ProjectEarningsChange {
+  tenantId      String   @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id            String   @id @default(uuid()) @map("id")
+  projectId     String   @map("project_id")
+  /// The new figure, rupees. Null = cleared.
+  earnings      Float?   @map("earnings")
+  /// What it was before this change. Null = not set.
+  previous      Float?   @map("previous")
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  /// Null for the hidden admin account, which is never named.
+  changedById   String?  @map("changed_by_id")
+  changedAt     DateTime @default(now()) @map("changed_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, effectiveFrom])
+  @@index([tenantId])
+  @@map("project_earnings_changes")
 }
 
 /// A project ticked as active for a month's fixed cost.

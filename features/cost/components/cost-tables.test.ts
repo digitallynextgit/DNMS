@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
 import { PersonCard } from "./cost-board"
+import { changeText } from "./project-earnings-card"
 import type { CostRow, PersonCost } from "../types"
 
 // The By person table (also each person's own My Project Cost page), rendered to HTML.
@@ -122,5 +123,21 @@ describe("the By person table", () => {
     expect(text(html(p))).toContain(
       "No hours on My Work these days, so none of this pay (₹6,000) reached a project.",
     )
+  })
+})
+
+describe("the earnings history line", () => {
+  const entry = (earnings: number | null, previous: number | null) => ({
+    earnings,
+    previous,
+    effectiveFrom: "2027-04-01",
+    changedAt: "2027-04-01T06:00:00.000Z",
+    changedByName: "Karan Joshi",
+  })
+
+  it("says what it changed from and to", () => {
+    expect(changeText(entry(500, null))).toBe("Set to ₹500")
+    expect(changeText(entry(1000, 500))).toBe("₹500 → ₹1,000")
+    expect(changeText(entry(null, 1000))).toBe("Cleared (was ₹1,000)")
   })
 })

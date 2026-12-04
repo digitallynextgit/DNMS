@@ -25,6 +25,7 @@ import {
   type WeekSplit,
 } from "../lib/cost"
 import { costPresetRange } from "../lib/cost-range"
+import { sortChanges, weightedEarnings, type EarningsChange } from "../lib/earnings"
 import {
   countActiveProjects,
   fixedCostForDays,
@@ -326,6 +327,12 @@ async function rangeCost(
   // Fixed cost per project hour, by month, for the projects ticked as active in it.
   const active = new Map([...fixed].map(([month, m]) => [month, new Set(m.projectIds)]))
   const skipped = new Map<string, { project: CostProject; hours: number }>()
+  // Each project's earnings over time (money only): a change applies from its day on.
+  const earningsHistory = money
+    ? await loadEarningsHistory([
+        ...new Set(logged.flatMap((t) => (t.projectId ? [t.projectId] : []))),
+      ])
+    : new Map<string, EarningsChange[]>()
 
   const people: PersonCost[] = []
   for (const [employeeId, payee] of payees) {
@@ -392,9 +399,19 @@ async function rangeCost(
 
     const total = mergeSplits(splits)
     const priced = payee.monthly !== null
-    // What the project earns (its Overview), shown only where money is shown.
-    const earningsOf = (projectId: string | null) =>
-      priced && projectId ? (projects.get(projectId)?.earnings ?? null) : null
+    // What the project earns (its Overview), shown only where money is shown: each of their hours
+    // on it at the figure in force that day, so a later change never rewrites earlier days.
+    const earningsOf = (projectId: string | null) => {
+      if (!priced || !projectId) return null
+      const history = earningsHistory.get(projectId)
+      if (!history?.length) return projects.get(projectId)?.earnings ?? null
+      return weightedEarnings(
+        history,
+        mine
+          .filter((t) => t.projectId === projectId && inRange(t.day))
+          .map((t) => ({ day: t.day, hours: t.estimatedHours! })),
+      )
+    }
     const rows = total.rows.map((r): CostRow => {
       const pay = priced ? r.cost : 0
       const fixedCost = r.projectId ? round2(fixedBy.get(r.projectId)?.fixed ?? 0) : 0
@@ -473,6 +490,8 @@ function fixedSummary(m: ResolvedFixedMonth, range: DayRange): FixedMonthSummary
 
 function rollUp(people: readonly PersonCost[]): CostRow[] {
   const by = new Map<string, CostRow>()
+  // A project's earnings over everyone's hours on it, each person's at the figure on their days.
+  const earned = new Map<string, { sum: number; hours: number }>()
   for (const p of people) {
     for (const r of p.rows) {
       const key = r.project.id ?? "__overhead__"
@@ -486,12 +505,41 @@ function rollUp(people: readonly PersonCost[]): CostRow[] {
       } else {
         by.set(key, { ...r })
       }
+      if (r.earnings !== null && r.hours > 0) {
+        const e = earned.get(key) ?? { sum: 0, hours: 0 }
+        earned.set(key, { sum: e.sum + r.earnings * r.hours, hours: e.hours + r.hours })
+      }
     }
   }
   // A project earns its figure once: its profitability is earnings less everyone's cost on it.
-  return [...by.values()]
-    .map((r) => ({ ...r, profit: profitOf(r.earnings, r.total) }))
+  return [...by.entries()]
+    .map(([key, r]) => {
+      const e = earned.get(key)
+      const earnings = e ? round2(e.sum / e.hours) : null
+      return { ...r, earnings, profit: profitOf(earnings, r.total) }
+    })
     .sort((a, b) => b.total - a.total || b.hours - a.hours)
+}
+
+/** Each project's earnings changes, oldest first (lib/earnings.ts applies them by day). */
+async function loadEarningsHistory(projectIds: string[]): Promise<Map<string, EarningsChange[]>> {
+  const out = new Map<string, EarningsChange[]>()
+  if (projectIds.length === 0) return out
+  const rows = await db.projectEarningsChange.findMany({
+    where: { projectId: { in: projectIds } },
+    select: { projectId: true, earnings: true, effectiveFrom: true, changedAt: true },
+  })
+  for (const r of rows) {
+    const list = out.get(r.projectId) ?? []
+    list.push({
+      earnings: r.earnings,
+      effectiveFrom: isoOf(r.effectiveFrom),
+      changedAt: r.changedAt.toISOString(),
+    })
+    out.set(r.projectId, list)
+  }
+  for (const [id, list] of out) out.set(id, sortChanges(list))
+  return out
 }
 
 /** Which of these people the viewer may see at all. */

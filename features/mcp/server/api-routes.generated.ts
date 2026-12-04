@@ -3393,7 +3393,7 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
     methods: {
       GET: {
         guard: "withSession",
-        doc: "What the company earns from a project (set on the project's Overview), used by Project cost: profitability = earnings - total cost. Admins, HR and payroll only, whether or not they are on the project. Note: [id] is the project id or slug. Returns { projectId, earnings (rupees, null = not set), updatedAt, updatedByName, canEdit }.",
+        doc: "What the company earns from a project (set on the project's Overview), used by Project cost: profitability = earnings - total cost. Admins, HR and payroll only, whether or not they are on the project. Note: [id] is the project id or slug. Returns { projectId, earnings (the current figure, rupees, null = not set), updatedAt, updatedByName, canEdit, history: [{ earnings (new), previous, effectiveFrom (YYYY-MM-DD it applies from), changedAt, changedByName }] newest first }. Each change applies on Project cost from its day on; earlier days keep the figure they had; a project's first figure also covers the days before it.",
         keywords: [
           "project earnings",
           "earnings",
@@ -3404,9 +3404,9 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
       },
       PUT: {
         guard: "withSession",
-        doc: "Set or clear what the company earns from a project. Project cost shows it on every row of that project, with profitability = earnings - total. Admins, HR and payroll only. Note: Returns the project's earnings as GET does. Recorded in the audit log.",
+        doc: "Set or clear what the company earns from a project, from today (India) on: earlier days keep their figure on Project cost. Project cost shows it on that project's rows, with profitability = earnings - total. Admins, HR and payroll only. Note: Returns the project's earnings as GET does. Adds a history entry (who, when, from what) unless the figure is unchanged. Recorded in the audit log.",
         body: "{ earnings (required): rupees >= 0, or null to clear }",
-        keywords: ["set project earnings", "change earnings", "clear earnings"],
+        keywords: ["set project earnings", "change earnings", "clear earnings", "earnings history"],
       },
     },
     load: () => import("@/app/api/projects/[id]/earnings/route"),

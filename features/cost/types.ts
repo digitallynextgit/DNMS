@@ -117,6 +117,22 @@ export interface ProjectEarnings {
   updatedByName: string | null
   /** Admins, HR and payroll may change it. */
   canEdit: boolean
+  /** Every change, newest first (the clock icon). */
+  history: EarningsHistoryEntry[]
+}
+
+/** One change to a project's earnings. */
+export interface EarningsHistoryEntry {
+  /** The new figure; null = cleared. */
+  earnings: number | null
+  /** What it was before; null = not set. */
+  previous: number | null
+  /** yyyy-MM-dd: the first day the new figure applies to on Project cost. */
+  effectiveFrom: string
+  /** ISO. */
+  changedAt: string
+  /** Null when not recorded (the hidden admin account). */
+  changedByName: string | null
 }
 
 /** A project offered in the "active projects" list. */
