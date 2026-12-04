@@ -1,7 +1,7 @@
-// A project's earnings over time. Each change applies from the day it was made (India); earlier days
-// keep the figure they had, so past Project cost never moves when the figure changes. A project's
-// first figure also covers the days before it, since there was none. Same-day changes: the newest
-// wins for that day.
+// A project's earnings per unit over time. Each change applies from the day it was made (India);
+// earlier days keep the figure they had, so past Project cost never moves when the figure changes. A
+// project's first figure also covers the days before it, since there was none. Same-day changes: the
+// newest wins for that day. On Project cost (By person), a person earns their units x this figure.
 
 export interface EarningsChange {
   /** The new figure; null = cleared. */
@@ -31,23 +31,31 @@ export function earningsOn(sorted: readonly EarningsChange[], day: string): numb
   return value
 }
 
-/**
- * The figure for a row of work spread over several days: each day's figure weighted by the hours on
- * it. A row whose days all fall on one figure gets exactly that figure; one across a change gets the
- * blend, so neither side of the change is rewritten. Null when none of its hours has a figure.
- */
-export function weightedEarnings(
+/** Whether any day from `from` to `to` (yyyy-MM-dd) has a figure in force. */
+export function hasFigureBetween(
   sorted: readonly EarningsChange[],
-  entries: readonly { day: string; hours: number }[],
+  from: string,
+  to: string,
+): boolean {
+  if (earningsOn(sorted, from) !== null) return true
+  return sorted.some((c) => c.effectiveFrom > from && c.effectiveFrom <= to && c.earnings !== null)
+}
+
+/**
+ * What someone's units earned: each unit at the per-unit figure in force on the day it was recorded,
+ * so a later change never rewrites earlier days. Units recorded on a day with no figure (cleared)
+ * earn nothing. Null when the project has no figure at all (never set); 0 when it has one but they
+ * recorded no units.
+ */
+export function unitEarnings(
+  sorted: readonly EarningsChange[],
+  entries: readonly { day: string; units: number }[],
 ): number | null {
-  let hours = 0
+  if (sorted.length === 0) return null
   let sum = 0
   for (const e of entries) {
-    if (!(e.hours > 0)) continue
-    const value = earningsOn(sorted, e.day)
-    if (value === null) continue
-    hours += e.hours
-    sum += value * e.hours
+    const perUnit = earningsOn(sorted, e.day)
+    if (perUnit !== null) sum += e.units * perUnit
   }
-  return hours > 0 ? Math.round((sum / hours) * 100) / 100 : null
+  return Math.round(sum * 100) / 100
 }

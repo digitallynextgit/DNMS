@@ -19,7 +19,7 @@ export const COST_METRICS: DescriptionMap = {
       "people cost",
     ],
     notes:
-      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), fixed (fixed cost on their hours), projectHours, overheadHours, totalHours, allocated, unallocated (pay not charged to any project), rows: [{ project, hours, cost (pay), fixed, total, costPerHour (total / hours), earnings (what the project earns, set on its Overview; null = not set), profit (earnings - total; null without earnings) }] }], byProject (each project once: its earnings once, profit = earnings - everyone's total on it), totals { projectHours, overheadHours, allocated, unallocated, fixed (fixed cost charged), fixedForDays (the office's fixed cost for these working days) }, fixedMonths: [{ month, source saved|carried|none, sourceMonth, total, projects, workingDays, perHour, forDays }], fixedSkipped: [{ project, hours }] (hours on projects not ticked as active: no fixed cost), withoutSalary: [{ person, hours }], canSeeMoney }. Fixed cost: each hour on a project ticked as active that month costs month total / (active projects x working days x 8), on top of pay (see GET /api/cost/fixed). With money (HR or payroll), people is everyone with a salary structure who was employed on these days, hours or not; anyone who logged hours with no salary structure is left out of every figure and listed in withoutSalary instead - never estimated. Today's salary structure prices every day asked for. canSeeMoney false (a manager, say): only the viewer's own people who logged hours, every cost and fixed 0 and cost null - only the hours are real, do not read the zeros as free work.",
+      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), fixed (fixed cost on their hours), projectHours, overheadHours, totalHours, allocated, unallocated (pay not charged to any project), rows: [{ project, hours, cost (pay), fixed, total, costPerHour (total / hours), units (units this person's goal parts recorded on the project in these days - the part Owner gets the credit), earnings (units x the project's earnings per unit set on its Overview, each unit at the figure on its day; 0 with no units; null when no figure is in force), profit (earnings - total; null without earnings) }] }], byProject (hours and cost only: units, earnings and profit are null there), totals { projectHours, overheadHours, allocated, unallocated, fixed (fixed cost charged), fixedForDays (the office's fixed cost for these working days) }, fixedMonths: [{ month, source saved|carried|none, sourceMonth, total, projects, workingDays, perHour, forDays }], fixedSkipped: [{ project, hours }] (hours on projects not ticked as active: no fixed cost), withoutSalary: [{ person, hours }], canSeeMoney }. Fixed cost: each hour on a project ticked as active that month costs month total / (active projects x working days x 8), on top of pay (see GET /api/cost/fixed). With money (HR or payroll), people is everyone with a salary structure who was employed on these days, hours or not; anyone who logged hours with no salary structure is left out of every figure and listed in withoutSalary instead - never estimated. Today's salary structure prices every day asked for. canSeeMoney false (a manager, say): only the viewer's own people who logged hours, every cost and fixed 0 and cost null - only the hours are real, do not read the zeros as free work.",
   },
 
   "GET /api/cost/me": {
@@ -65,7 +65,7 @@ export const COST_METRICS: DescriptionMap = {
 
   "GET /api/projects/[id]/earnings": {
     summary:
-      "What the company earns from a project (set on the project's Overview), used by Project cost: profitability = earnings - total cost. Admins, HR and payroll only, whether or not they are on the project.",
+      "What the company earns per unit sold on a project (set on the project's Overview). Project cost (By person) multiplies it by the units each person's goal parts record, with profitability = earnings - their cost. Admins, HR and payroll only, whether or not they are on the project.",
     keywords: [
       "project earnings",
       "earnings",
@@ -74,13 +74,13 @@ export const COST_METRICS: DescriptionMap = {
       "what does this project earn",
     ],
     notes:
-      "[id] is the project id or slug. Returns { projectId, earnings (the current figure, rupees, null = not set), updatedAt, updatedByName, canEdit, history: [{ earnings (new), previous, effectiveFrom (YYYY-MM-DD it applies from), changedAt, changedByName }] newest first }. Each change applies on Project cost from its day on; earlier days keep the figure they had; a project's first figure also covers the days before it.",
+      "[id] is the project id or slug. Returns { projectId, earnings (the current figure, rupees per unit, null = not set), updatedAt, updatedByName, canEdit, history: [{ earnings (new), previous, effectiveFrom (YYYY-MM-DD it applies from), changedAt, changedByName }] newest first }. Each change applies on Project cost from its day on; earlier days keep the figure they had; a project's first figure also covers the days before it.",
   },
 
   "PUT /api/projects/[id]/earnings": {
     summary:
-      "Set or clear what the company earns from a project, from today (India) on: earlier days keep their figure on Project cost. Project cost shows it on that project's rows, with profitability = earnings - total. Admins, HR and payroll only.",
-    body: "{ earnings (required): rupees >= 0, or null to clear }",
+      "Set or clear what the company earns per unit sold on a project, from today (India) on: earlier days keep their figure on Project cost. Admins, HR and payroll only.",
+    body: "{ earnings (required): rupees per unit >= 0, or null to clear }",
     keywords: ["set project earnings", "change earnings", "clear earnings", "earnings history"],
     notes:
       "Returns the project's earnings as GET does. Adds a history entry (who, when, from what) unless the figure is unchanged. Recorded in the audit log.",

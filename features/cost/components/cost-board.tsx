@@ -284,12 +284,18 @@ function ProfitCell({ value, className }: { value: number | null; className?: st
   )
 }
 
-/** Pay, fixed, total, earnings and profitability for a row; "-" on the no-project row. */
-function MoneyCells({ row }: { row: CostRow }) {
+const unitsText = (n: number) =>
+  `${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })} ${n === 1 ? "unit" : "units"}`
+
+/**
+ * Pay, fixed and total for a row, then (By person) earnings and profitability; "-" on the
+ * no-project row.
+ */
+function MoneyCells({ row, earnings }: { row: CostRow; earnings: boolean }) {
   if (!row.project.id) {
     return (
       <>
-        {Array.from({ length: 5 }, (_, i) => (
+        {Array.from({ length: earnings ? 5 : 3 }, (_, i) => (
           <td key={i} className={cn(td, "text-muted-foreground")}>
             -
           </td>
@@ -302,33 +308,46 @@ function MoneyCells({ row }: { row: CostRow }) {
       <td className={td}>{formatMoney(row.cost)}</td>
       <td className={cn(td, "text-muted-foreground")}>{formatMoney(row.fixed)}</td>
       <td className={cn(td, "font-medium")}>{formatMoney(row.total)}</td>
-      <td
-        className={cn(td, row.earnings === null && "text-muted-foreground")}
-        title={row.earnings === null ? "No earnings set on this project" : undefined}
-      >
-        {row.earnings === null ? "-" : formatMoney(row.earnings)}
-      </td>
-      <ProfitCell value={row.profit} />
+      {earnings && (
+        <>
+          <td
+            className={cn(td, row.earnings === null && "text-muted-foreground")}
+            title={row.earnings === null ? "No earnings per unit set on this project" : undefined}
+          >
+            {row.earnings === null ? "-" : formatMoney(row.earnings)}
+            {row.earnings !== null && row.units !== null && (
+              <span className="text-muted-foreground block text-[10px] font-normal">
+                {unitsText(row.units)}
+              </span>
+            )}
+          </td>
+          <ProfitCell value={row.profit} />
+        </>
+      )}
     </>
   )
 }
 
 /** The money column headings, after Hours. */
-function MoneyHeads() {
+function MoneyHeads({ earnings }: { earnings: boolean }) {
   return (
     <>
       <th className={th}>Pay</th>
       <th className={th}>Fixed</th>
       <th className={th}>Total</th>
-      <th
-        className={th}
-        title="What the company earns from the project (set on its Overview), at the figure in force on the days of these hours. A change applies from its day on; across a change, the figures are blended by hours."
-      >
-        Earnings
-      </th>
-      <th className={th} title="Earnings − total">
-        Profitability
-      </th>
+      {earnings && (
+        <>
+          <th
+            className={th}
+            title="Units this person's goal parts recorded on the project in these days (the Owner on the Targets popup) x the project's earnings per unit (its Overview), each unit at the figure on its day."
+          >
+            Earnings
+          </th>
+          <th className={th} title="Earnings − total">
+            Profitability
+          </th>
+        </>
+      )}
     </>
   )
 }
@@ -337,10 +356,13 @@ function MoneyHeads() {
 function TotalRow({
   rows,
   money,
+  earnings,
   extraCells = 0,
 }: {
   rows: readonly CostRow[]
   money: boolean
+  /** By person: earnings and profitability columns too. */
+  earnings: boolean
   /** Trailing columns the total leaves empty (Per hour). */
   extraCells?: number
 }) {
@@ -354,10 +376,14 @@ function TotalRow({
           <td className={td}>{formatMoney(t.cost)}</td>
           <td className={td}>{formatMoney(t.fixed)}</td>
           <td className={td}>{formatMoney(t.total)}</td>
-          <td className={cn(td, t.earnings === null && "text-muted-foreground font-normal")}>
-            {t.earnings === null ? "-" : formatMoney(t.earnings)}
-          </td>
-          <ProfitCell value={t.profit} />
+          {earnings && (
+            <>
+              <td className={cn(td, t.earnings === null && "text-muted-foreground font-normal")}>
+                {t.earnings === null ? "-" : formatMoney(t.earnings)}
+              </td>
+              <ProfitCell value={t.profit} />
+            </>
+          )}
         </>
       )}
       {Array.from({ length: extraCells }, (_, i) => (
@@ -367,7 +393,7 @@ function TotalRow({
   )
 }
 
-function ProjectTable({ rows, money }: { rows: readonly CostRow[]; money: boolean }) {
+export function ProjectTable({ rows, money }: { rows: readonly CostRow[]; money: boolean }) {
   return (
     <Card>
       <CardContent className="overflow-x-auto p-0">
@@ -376,7 +402,7 @@ function ProjectTable({ rows, money }: { rows: readonly CostRow[]; money: boolea
             <tr>
               <th className="px-3 py-2 text-left font-medium">Project</th>
               <th className={th}>Hours</th>
-              {money && <MoneyHeads />}
+              {money && <MoneyHeads earnings={false} />}
               {money && <th className={th}>Per hour</th>}
             </tr>
           </thead>
@@ -387,7 +413,7 @@ function ProjectTable({ rows, money }: { rows: readonly CostRow[]; money: boolea
                   {r.project.shortName ?? r.project.name}
                 </td>
                 <td className={td}>{formatHours(r.hours)}</td>
-                {money && <MoneyCells row={r} />}
+                {money && <MoneyCells row={r} earnings={false} />}
                 {money && (
                   <td className={cn(td, "text-muted-foreground")}>
                     {r.costPerHour === null || !r.project.id ? "-" : formatMoney(r.costPerHour)}
@@ -398,7 +424,7 @@ function ProjectTable({ rows, money }: { rows: readonly CostRow[]; money: boolea
           </tbody>
           {rows.length > 0 && (
             <tfoot>
-              <TotalRow rows={rows} money={money} extraCells={money ? 1 : 0} />
+              <TotalRow rows={rows} money={money} earnings={false} extraCells={money ? 1 : 0} />
             </tfoot>
           )}
         </table>
@@ -448,7 +474,7 @@ export function PersonCard({ person: p, money }: { person: PersonCost; money: bo
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Project</th>
                   <th className={th}>Hours</th>
-                  {priced && <MoneyHeads />}
+                  {priced && <MoneyHeads earnings />}
                 </tr>
               </thead>
               <tbody>
@@ -460,12 +486,12 @@ export function PersonCard({ person: p, money }: { person: PersonCost; money: bo
                       {r.project.shortName ?? r.project.name}
                     </td>
                     <td className={td}>{formatHours(r.hours)}</td>
-                    {priced && <MoneyCells row={r} />}
+                    {priced && <MoneyCells row={r} earnings />}
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <TotalRow rows={p.rows} money={priced} />
+                <TotalRow rows={p.rows} money={priced} earnings />
               </tfoot>
             </table>
           </div>

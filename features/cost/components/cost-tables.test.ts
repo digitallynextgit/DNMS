@@ -2,7 +2,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
-import { PersonCard } from "./cost-board"
+import { PersonCard, ProjectTable } from "./cost-board"
 import { changeText } from "./project-earnings-card"
 import type { CostRow, PersonCost } from "../types"
 
@@ -19,6 +19,7 @@ const row = (over: Partial<CostRow> & { name: string | null }): CostRow => {
     fixed: 0,
     total: 0,
     costPerHour: null,
+    units: null,
     earnings: null,
     profit: null,
     ...rest,
@@ -42,6 +43,7 @@ const PRASHANT: PersonCost = {
       cost: 3000,
       fixed: 609.08,
       total: 3609.08,
+      units: 1,
       earnings: 500,
       profit: -3109.08,
     }),
@@ -51,6 +53,7 @@ const PRASHANT: PersonCost = {
       cost: 5000,
       fixed: 456.81,
       total: 5456.81,
+      units: 16,
       earnings: 8000,
       profit: 2543.19,
     }),
@@ -80,8 +83,8 @@ describe("the By person table", () => {
     const out = html(PRASHANT)
     expect(out).toMatch(/text-red-600[^"]*"[^>]*>−₹3,109</)
     expect(out).toMatch(/text-emerald-600[^"]*"[^>]*>\+₹2,543</)
-    expect(text(out)).toContain("H2S 4h ₹3,000 ₹609 ₹3,609 ₹500 −₹3,109")
-    expect(text(out)).toContain("HG 3h ₹5,000 ₹457 ₹5,457 ₹8,000 +₹2,543")
+    expect(text(out)).toContain("H2S 4h ₹3,000 ₹609 ₹3,609 ₹500 1 unit −₹3,109")
+    expect(text(out)).toContain("HG 3h ₹5,000 ₹457 ₹5,457 ₹8,000 16 units +₹2,543")
   })
 
   it("ends with a Total row adding every column up", () => {
@@ -139,5 +142,20 @@ describe("the earnings history line", () => {
     expect(changeText(entry(500, null))).toBe("Set to ₹500")
     expect(changeText(entry(1000, 500))).toBe("₹500 → ₹1,000")
     expect(changeText(entry(null, 1000))).toBe("Cleared (was ₹1,000)")
+  })
+})
+
+describe("the By project table", () => {
+  const rows = PRASHANT.rows.map((r) => ({ ...r, units: null, earnings: null, profit: null }))
+  const out = renderToStaticMarkup(createElement(ProjectTable, { rows, money: true }))
+
+  it("has no Earnings or Profitability columns", () => {
+    const heads = [...out.matchAll(/<th[^>]*>([^<]+)</g)].map((m) => m[1]!.trim())
+    expect(heads).toEqual(["Project", "Hours", "Pay", "Fixed", "Total", "Per hour"])
+  })
+
+  it("still adds hours, pay, fixed and total in its Total row", () => {
+    expect(text(out)).toContain("Total 8h ₹8,000 ₹1,066 ₹9,066")
+    expect(text(out)).not.toMatch(/[+−]₹/)
   })
 })

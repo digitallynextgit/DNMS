@@ -75,9 +75,9 @@ export function EarningsHistory({ history }: { history: readonly EarningsHistory
 }
 
 /**
- * Project > Overview: what the company earns from this project. Project cost shows it beside the
- * project's cost, with profitability = earnings - total. Admins, HR and payroll only; nobody else
- * sees the card.
+ * Project > Overview: what the company earns per unit sold on this project. Project cost (By person)
+ * multiplies it by the units each person's goal parts record, with profitability = earnings - their
+ * cost. Admins, HR and payroll only; nobody else sees the card.
  */
 export function ProjectEarningsCard({ projectId }: { projectId: string }) {
   const { money } = useCanSeeMoney()
@@ -111,7 +111,7 @@ export function ProjectEarningsCard({ projectId }: { projectId: string }) {
           </div>
           <div className="min-w-0">
             <p className="text-muted-foreground flex items-center gap-1 text-xs">
-              Earnings
+              Earnings per unit
               <EarningsHistory history={data.history} />
             </p>
             {!editing && (
@@ -119,14 +119,17 @@ export function ProjectEarningsCard({ projectId }: { projectId: string }) {
                 {data.earnings === null ? (
                   <span className="text-muted-foreground font-normal">Not set</span>
                 ) : (
-                  formatMoney(data.earnings)
+                  <>
+                    {formatMoney(data.earnings)}
+                    <span className="text-muted-foreground text-xs font-normal"> a unit</span>
+                  </>
                 )}
               </p>
             )}
             <p className="text-muted-foreground text-[11px]">
-              Shown on Project cost, where profitability = earnings − total cost. A new figure
-              applies from the day it&rsquo;s saved; earlier days keep theirs. Only admins, HR and
-              payroll see this.
+              On Project cost (By person), each unit a person&rsquo;s goal parts record earns this
+              much; profitability = earnings − their cost. A new figure applies from the day
+              it&rsquo;s saved; earlier days keep theirs. Only admins, HR and payroll see this.
               {when &&
                 ` Last changed ${when}${data.updatedByName ? ` by ${data.updatedByName}` : ""}.`}
             </p>
@@ -155,7 +158,7 @@ export function ProjectEarningsCard({ projectId }: { projectId: string }) {
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="e.g. 500"
-                aria-label="Earnings in rupees"
+                aria-label="Earnings per unit in rupees"
                 aria-invalid={invalid}
                 className="h-8 w-36 pl-6 text-right tabular-nums"
               />

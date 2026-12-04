@@ -24,8 +24,14 @@ export interface CostRow {
   /** total / hours. */
   costPerHour: number | null
   /**
-   * What the company earns from the project (set on the project's Overview). The same figure on
-   * every row of that project. Null: not set, the no-project row, or a viewer without money.
+   * By person: units this person's goal parts recorded on the project in these days (the Owner on
+   * the Targets popup). Null: the no-project row, By project, or a viewer without money.
+   */
+  units: number | null
+  /**
+   * By person: those units x the project's earnings per unit (set on its Overview), each unit at the
+   * figure on its day. 0 with no units; null when the project has no figure, on the no-project row,
+   * in By project, or for a viewer without money.
    */
   earnings: number | null
   /** Profitability: earnings - total. Null with no earnings. */

@@ -25,7 +25,7 @@ import {
   type WeekSplit,
 } from "../lib/cost"
 import { costPresetRange } from "../lib/cost-range"
-import { sortChanges, weightedEarnings, type EarningsChange } from "../lib/earnings"
+import { hasFigureBetween, sortChanges, unitEarnings, type EarningsChange } from "../lib/earnings"
 import {
   countActiveProjects,
   fixedCostForDays,
@@ -327,10 +327,17 @@ async function rangeCost(
   // Fixed cost per project hour, by month, for the projects ticked as active in it.
   const active = new Map([...fixed].map(([month, m]) => [month, new Set(m.projectIds)]))
   const skipped = new Map<string, { project: CostProject; hours: number }>()
-  // Each project's earnings over time (money only): a change applies from its day on.
+  // Units each person sold on these days (their goal parts' results), and each project's earnings
+  // per unit over time (a change applies from its day on). Money only.
+  const units = money
+    ? await loadUnits(range, [...payees.keys()])
+    : new Map<string, UnitsByProject>()
   const earningsHistory = money
     ? await loadEarningsHistory([
-        ...new Set(logged.flatMap((t) => (t.projectId ? [t.projectId] : []))),
+        ...new Set([
+          ...logged.flatMap((t) => (t.projectId ? [t.projectId] : [])),
+          ...[...units.values()].flatMap((m) => [...m.keys()]),
+        ]),
       ])
     : new Map<string, EarningsChange[]>()
 
@@ -339,6 +346,9 @@ async function rangeCost(
     const mine = tasks.filter((t) => t.assigneeId === employeeId)
     const projects = new Map<string, ProjectRow>()
     for (const t of mine) if (t.project) projects.set(t.project.id, t.project)
+    const myUnits: UnitsByProject = units.get(employeeId) ?? new Map()
+    for (const [projectId, u] of myUnits)
+      if (!projects.has(projectId)) projects.set(projectId, u.project)
 
     // Each hour on an active project, on the range's own days, carries that month's rate.
     const fixedBy = new Map<string, { hours: number; fixed: number }>()
@@ -399,24 +409,32 @@ async function rangeCost(
 
     const total = mergeSplits(splits)
     const priced = payee.monthly !== null
-    // What the project earns (its Overview), shown only where money is shown: each of their hours
-    // on it at the figure in force that day, so a later change never rewrites earlier days.
-    const earningsOf = (projectId: string | null) => {
-      if (!priced || !projectId) return null
-      const history = earningsHistory.get(projectId)
-      if (!history?.length) return projects.get(projectId)?.earnings ?? null
-      return weightedEarnings(
-        history,
-        mine
-          .filter((t) => t.projectId === projectId && inRange(t.day))
-          .map((t) => ({ day: t.day, hours: t.estimatedHours! })),
-      )
+    // What they earned the project: the units their goal parts recorded on these days x the
+    // project's earnings per unit in force on each unit's day. Money only.
+    const earningsOf = (
+      projectId: string | null,
+    ): { units: number | null; earnings: number | null } => {
+      if (!priced || !projectId) return { units: null, earnings: null }
+      const entries = myUnits.get(projectId)?.entries ?? []
+      const count = round2(entries.reduce((s, e) => s + e.units, 0))
+      let history = earningsHistory.get(projectId) ?? []
+      // A figure set before the history existed: it has always applied.
+      const flat = projects.get(projectId)?.earnings ?? null
+      if (history.length === 0 && flat !== null) {
+        history = [{ earnings: flat, effectiveFrom: "0000-01-01", changedAt: "" }]
+      }
+      // No figure in force on any of these days (never set, or cleared before them): not set.
+      if (!hasFigureBetween(history, range.from, range.to)) return { units: count, earnings: null }
+      return { units: count, earnings: unitEarnings(history, entries) }
+    }
+    const moneyOf = (projectId: string | null, rowTotal: number) => {
+      const e = earningsOf(projectId)
+      return { units: e.units, earnings: e.earnings, profit: profitOf(e.earnings, rowTotal) }
     }
     const rows = total.rows.map((r): CostRow => {
       const pay = priced ? r.cost : 0
       const fixedCost = r.projectId ? round2(fixedBy.get(r.projectId)?.fixed ?? 0) : 0
       const rowTotal = round2(pay + fixedCost)
-      const earnings = earningsOf(r.projectId)
       return {
         project: projectOf(r.projectId ? projects.get(r.projectId) : null),
         hours: r.hours,
@@ -424,15 +442,13 @@ async function rangeCost(
         fixed: fixedCost,
         total: rowTotal,
         costPerHour: priced ? costPerHour(pay + fixedCost, r.hours) : null,
-        earnings,
-        profit: profitOf(earnings, rowTotal),
+        ...moneyOf(r.projectId, rowTotal),
       }
     })
     // Every project with fixed cost has a pay row already; this only guards against a gap.
     for (const [projectId, f] of fixedBy) {
       if (rows.some((r) => r.project.id === projectId)) continue
       const fixedCost = round2(f.fixed)
-      const earnings = earningsOf(projectId)
       rows.push({
         project: projectOf(projects.get(projectId)),
         hours: round2(f.hours),
@@ -440,9 +456,27 @@ async function rangeCost(
         fixed: fixedCost,
         total: fixedCost,
         costPerHour: priced ? costPerHour(fixedCost, f.hours) : null,
-        earnings,
-        profit: profitOf(earnings, fixedCost),
+        ...moneyOf(projectId, fixedCost),
       })
+    }
+    // Units sold on a project they logged no hours on: their own row, earnings and nothing else.
+    if (priced) {
+      const overhead = rows.findIndex((r) => r.project.id === null)
+      for (const projectId of myUnits.keys()) {
+        if (rows.some((r) => r.project.id === projectId)) continue
+        const row: CostRow = {
+          project: projectOf(projects.get(projectId)),
+          hours: 0,
+          cost: 0,
+          fixed: 0,
+          total: 0,
+          costPerHour: null,
+          ...moneyOf(projectId, 0),
+        }
+        // Before the no-project row, which stays last.
+        if (overhead === -1) rows.push(row)
+        else rows.splice(overhead, 0, row)
+      }
     }
     people.push({
       person: personOf(payee.who),
@@ -490,10 +524,10 @@ function fixedSummary(m: ResolvedFixedMonth, range: DayRange): FixedMonthSummary
 
 function rollUp(people: readonly PersonCost[]): CostRow[] {
   const by = new Map<string, CostRow>()
-  // A project's earnings over everyone's hours on it, each person's at the figure on their days.
-  const earned = new Map<string, { sum: number; hours: number }>()
   for (const p of people) {
     for (const r of p.rows) {
+      // Units-only rows (no hours, no cost) belong to By person alone.
+      if (r.hours === 0 && r.total === 0) continue
       const key = r.project.id ?? "__overhead__"
       const at = by.get(key)
       if (at) {
@@ -505,20 +539,52 @@ function rollUp(people: readonly PersonCost[]): CostRow[] {
       } else {
         by.set(key, { ...r })
       }
-      if (r.earnings !== null && r.hours > 0) {
-        const e = earned.get(key) ?? { sum: 0, hours: 0 }
-        earned.set(key, { sum: e.sum + r.earnings * r.hours, hours: e.hours + r.hours })
-      }
     }
   }
-  // A project earns its figure once: its profitability is earnings less everyone's cost on it.
-  return [...by.entries()]
-    .map(([key, r]) => {
-      const e = earned.get(key)
-      const earnings = e ? round2(e.sum / e.hours) : null
-      return { ...r, earnings, profit: profitOf(earnings, r.total) }
-    })
+  // Earnings and profitability are each person's units, so By project carries neither (Karan).
+  return [...by.values()]
+    .map((r) => ({ ...r, units: null, earnings: null, profit: null }))
     .sort((a, b) => b.total - a.total || b.hours - a.hours)
+}
+
+/** Units one person's goal parts recorded on a project, by day. */
+type UnitsByProject = Map<
+  string,
+  { project: ProjectRow; entries: { day: string; units: number }[] }
+>
+
+/**
+ * Units each of these people sold on these days: the results entered on goal parts they own (the
+ * Owner on the Targets popup), by project. Parts with no owner credit nobody; deleted goals don't
+ * count. Results are units (orders are kept beside them, never multiplied).
+ */
+async function loadUnits(
+  range: DayRange,
+  employeeIds: string[],
+): Promise<Map<string, UnitsByProject>> {
+  const out = new Map<string, UnitsByProject>()
+  if (employeeIds.length === 0) return out
+  const rows = await db.projectGoalResult.findMany({
+    where: {
+      recordedFor: { gte: dateOf(range.from), lte: dateOf(range.to) },
+      goal: { ownerId: { in: employeeIds }, isActive: true },
+    },
+    select: {
+      value: true,
+      recordedFor: true,
+      goal: { select: { ownerId: true, project: { select: PROJECT_SELECT } } },
+    },
+  })
+  for (const r of rows) {
+    const owner = r.goal.ownerId
+    if (!owner) continue
+    const byProject = out.get(owner) ?? new Map()
+    const at = byProject.get(r.goal.project.id) ?? { project: r.goal.project, entries: [] }
+    at.entries.push({ day: isoOf(r.recordedFor), units: r.value })
+    byProject.set(r.goal.project.id, at)
+    out.set(owner, byProject)
+  }
+  return out
 }
 
 /** Each project's earnings changes, oldest first (lib/earnings.ts applies them by day). */
