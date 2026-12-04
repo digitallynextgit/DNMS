@@ -19,7 +19,48 @@ export const COST_METRICS: DescriptionMap = {
       "people cost",
     ],
     notes:
-      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), projectHours, overheadHours, totalHours, allocated, unallocated (not charged to any project), rows }], byProject, totals, withoutSalary: [{ person, hours }], canSeeMoney }. With money (HR or payroll), people is everyone with a salary structure who was employed on these days, hours or not; anyone who logged hours with no salary structure is left out of every figure and listed in withoutSalary instead - never estimated. Today's salary structure prices every day asked for. canSeeMoney false (a manager, say): only the viewer's own people who logged hours, every cost 0 and cost null - only the hours are real, do not read the zeros as free work.",
+      "Returns { from, to, people: [{ person, monthlyCost, cost (pay for the days), fixed (fixed cost on their hours), projectHours, overheadHours, totalHours, allocated, unallocated (pay not charged to any project), rows: [{ project, hours, cost (pay), fixed, total, costPerHour (total / hours) }] }], byProject, totals { projectHours, overheadHours, allocated, unallocated, fixed (fixed cost charged), fixedForDays (the office's fixed cost for these working days) }, fixedMonths: [{ month, source saved|carried|none, sourceMonth, total, projects, workingDays, perHour, forDays }], fixedSkipped: [{ project, hours }] (hours on projects not ticked as active: no fixed cost), withoutSalary: [{ person, hours }], canSeeMoney }. Fixed cost: each hour on a project ticked as active that month costs month total / (active projects x working days x 8), on top of pay (see GET /api/cost/fixed). With money (HR or payroll), people is everyone with a salary structure who was employed on these days, hours or not; anyone who logged hours with no salary structure is left out of every figure and listed in withoutSalary instead - never estimated. Today's salary structure prices every day asked for. canSeeMoney false (a manager, say): only the viewer's own people who logged hours, every cost and fixed 0 and cost null - only the hours are real, do not read the zeros as free work.",
+  },
+
+  "GET /api/cost/me": {
+    summary:
+      "The signed-in person's own project cost (their profile's Project cost tab): the By person card from Project cost for themselves only - their hours per project from My Work, their pay for the days split by those hours, and the fixed cost their hours on active projects carry. Only for someone with a salary structure.",
+    query:
+      "from, to: YYYY-MM-DD, both or neither, at most 366 days apart. With none, this week from Monday to today.",
+    keywords: [
+      "my project cost",
+      "my cost",
+      "what do I cost",
+      "my cost per project",
+      "my hours cost",
+    ],
+    notes:
+      "Returns { from, to, hasSalary, person (the same shape as one of GET /api/cost/board's people, or null), fixedMonths }. hasSalary false: no salary structure yet - nothing else is returned. Never returns anyone else's figures.",
+  },
+
+  "GET /api/cost/fixed": {
+    summary:
+      "Project cost > Fixed cost for one month: the office's running costs (rent + electricity, Wi-Fi, office help, subscriptions...) with their total, the projects ticked as active, the month's working days (Monday-Friday less company holidays, not optional ones) and the rate: total / active projects / working days / 8 hours = fixed cost per project hour. HR, payroll and admins.",
+    query: "month: YYYY-MM (default this month, India).",
+    keywords: [
+      "fixed cost",
+      "office cost",
+      "overhead cost",
+      "rent",
+      "active projects",
+      "fixed cost per hour",
+    ],
+    notes:
+      "Returns { month, source (saved | carried: nothing saved for this month, so the latest earlier month's figures apply | none: nothing saved yet, starting rows shown, nothing priced), sourceMonth, items: [{ name, amount }], projectIds (ticked), projects (every project, to tick from), weekdays, holidays, workingDays, hoursPerDay (8), total, perProject, perProjectDay, perHour (null when no project is ticked), canEdit (admins only), updatedAt, updatedByName }.",
+  },
+
+  "PUT /api/cost/fixed": {
+    summary:
+      "Save a month's fixed cost: its rows and the projects ticked as active (they share it equally). Replaces what that month had; later months with nothing of their own carry it. Admins only.",
+    body: "{ month (required): YYYY-MM; items (required, 1-30): [{ name: string (1-80, unique), amount: rupees >= 0 }]; projectIds (required): ids of existing projects, no repeats (may be empty) }",
+    keywords: ["set fixed cost", "change rent", "edit fixed cost", "tick active projects"],
+    notes:
+      "Send the full list each time: rows and projects not sent are removed for that month. Read GET /api/cost/fixed first and change only what is asked. Returns the month as GET /api/cost/fixed does. Recorded in the audit log.",
   },
 
   "GET /api/projects/[id]/metrics": {

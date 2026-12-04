@@ -1889,6 +1889,8 @@ model Project {
   aiSuggestions       ProjectAiSuggestion[]
   weeklyImpacts       TaskWeeklyImpact[]
   metrics             ProjectMetric[]
+  /// Months this project was ticked as active on Project cost > Fixed cost.
+  fixedCostMonths     FixedCostProject[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, slug])
@@ -5553,6 +5555,60 @@ model ProjectGoalResult {
   @@index([goalId, recordedFor])
   @@index([tenantId])
   @@map("project_goal_results")
+}
+
+/// Project cost > Fixed cost: one month's office running costs (rent, Wi-Fi, office help...) and the
+/// projects ticked as active that month, which share them equally. Per project hour:
+/// total / (active projects x working days x 8). A month with no row of its own uses the latest
+/// earlier month's (features/cost/lib/fixed-cost.ts). Only admins save it.
+model FixedCostMonth {
+  tenantId    String   @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id          String   @id @default(uuid()) @map("id")
+  /// "2026-12"
+  month       String   @map("month")
+  updatedById String?  @map("updated_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  items    FixedCostItem[]
+  projects FixedCostProject[]
+
+  @@unique([tenantId, month])
+  @@index([tenantId])
+  @@map("fixed_cost_months")
+}
+
+/// One row of a month's fixed cost ("Rent + electricity", 2,00,000).
+model FixedCostItem {
+  tenantId  String @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id        String @id @default(uuid()) @map("id")
+  monthId   String @map("month_id")
+  name      String @map("name")
+  /// Rupees for the month.
+  amount    Float  @map("amount")
+  sortOrder Int    @default(0) @map("sort_order")
+
+  month FixedCostMonth @relation(fields: [monthId], references: [id], onDelete: Cascade)
+
+  @@index([monthId])
+  @@index([tenantId])
+  @@map("fixed_cost_items")
+}
+
+/// A project ticked as active for a month's fixed cost.
+model FixedCostProject {
+  tenantId  String @default(dbgenerated("'0197d1ab-0000-7000-8000-000000000001'")) @map("tenant_id")
+  id        String @id @default(uuid()) @map("id")
+  monthId   String @map("month_id")
+  projectId String @map("project_id")
+
+  month   FixedCostMonth @relation(fields: [monthId], references: [id], onDelete: Cascade)
+  project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([monthId, projectId])
+  @@index([projectId])
+  @@index([tenantId])
+  @@map("fixed_cost_projects")
 }
 
 /// One line of a project's weekly growth scorecard: what is measured, how, and what "healthy" means.

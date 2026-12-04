@@ -1,9 +1,10 @@
 "use client"
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 import { apiFetch } from "@/lib/api-fetch"
 import type { DayRange } from "@/lib/day-range"
-import type { CostBoard } from "../types"
+import type { CostBoard, FixedCostView, MyCost } from "../types"
 
 const qs = (params: Record<string, string | undefined>) => {
   const s = new URLSearchParams()
@@ -26,5 +27,57 @@ export function useCostBoard(range: DayRange) {
     refetchOnWindowFocus: true,
     // Changing the days keeps the last numbers up, dimmed, until the new ones arrive.
     placeholderData: keepPreviousData,
+  })
+}
+
+/** Their own By person card. With no range: this week so far (also what decides the tab shows). */
+export function useMyCost(range?: DayRange, enabled = true) {
+  return useQuery({
+    queryKey: ["cost-me", range?.from ?? null, range?.to ?? null] as const,
+    queryFn: async () => (await apiFetch<{ data: MyCost }>(`/api/cost/me${qs({ ...range })}`)).data,
+    enabled,
+    staleTime: 30_000,
+    refetchInterval: COST_REFRESH_MS,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useFixedCost(month: string, enabled = true) {
+  return useQuery({
+    queryKey: ["fixed-cost", month] as const,
+    queryFn: async () =>
+      (await apiFetch<{ data: FixedCostView }>(`/api/cost/fixed${qs({ month })}`)).data,
+    enabled,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export interface SaveFixedCost {
+  month: string
+  items: { name: string; amount: number }[]
+  projectIds: string[]
+}
+
+/** Admins save a month's rows and active projects; every cost view re-reads. */
+export function useSaveFixedCost() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: SaveFixedCost) =>
+      (
+        await apiFetch<{ data: FixedCostView }>("/api/cost/fixed", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        })
+      ).data,
+    onSuccess: (view) => {
+      qc.setQueryData(["fixed-cost", view.month], view)
+      void qc.invalidateQueries({ queryKey: ["fixed-cost"] })
+      void qc.invalidateQueries({ queryKey: ["cost-board"] })
+      void qc.invalidateQueries({ queryKey: ["cost-me"] })
+      toast.success("Fixed cost saved")
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't save the fixed cost"),
   })
 }

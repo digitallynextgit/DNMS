@@ -29,6 +29,10 @@ const PROJECTS: Record<string, { id: string; name: string; shortName: string }> 
 let tasks: Task[] = []
 let payroll: Record<string, Pay> = {}
 let managerOf: Record<string, string> = {}
+// Project cost > Fixed cost: saved months, and company holidays.
+type Fixed = { month: string; items: { name: string; amount: number }[]; projectIds: string[] }
+let fixedMonths: Fixed[] = []
+let holidays: { day: string; name: string }[] = []
 
 const day = (d: Date) => d.toISOString().slice(0, 10)
 const date = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
@@ -37,38 +41,51 @@ const person = (id: string) => ({ ...PEOPLE[id]!, employeeNo: null, designation:
 vi.mock("@/server/db", () => ({
   db: {
     projectTask: {
-      findMany: vi.fn(async ({ where }: { where: { dueDate: { gte: Date; lte: Date } } }) =>
-        tasks
-          .filter((t) => t.day >= day(where.dueDate.gte) && t.day <= day(where.dueDate.lte))
-          .map((t) => ({
-            assigneeId: t.assigneeId,
-            projectId: t.projectId,
-            dueDate: date(t.day),
-            estimatedHours: t.hours,
-            project: t.projectId ? PROJECTS[t.projectId] : null,
-            assignee: person(t.assigneeId),
-          })),
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { dueDate: { gte: Date; lte: Date }; assigneeId: string | { not: null } }
+        }) =>
+          tasks
+            .filter((t) => t.day >= day(where.dueDate.gte) && t.day <= day(where.dueDate.lte))
+            .filter(
+              (t) => typeof where.assigneeId !== "string" || t.assigneeId === where.assigneeId,
+            )
+            .map((t) => ({
+              assigneeId: t.assigneeId,
+              projectId: t.projectId,
+              dueDate: date(t.day),
+              estimatedHours: t.hours,
+              project: t.projectId ? PROJECTS[t.projectId] : null,
+              assignee: person(t.assigneeId),
+            })),
       ),
     },
     salaryStructure: {
-      findMany: vi.fn(async () =>
-        Object.entries(payroll).map(([id, p]) => ({
-          employeeId: id,
-          basicSalary: p.monthly,
-          hra: 0,
-          conveyance: 0,
-          medicalAllowance: 0,
-          telephoneAllowance: 0,
-          otherAllowances: 0,
-          pfEmployer: 0,
-          esi: 0,
-          employee: {
-            ...person(id),
-            status: p.status ?? "ACTIVE",
-            dateOfJoining: p.joined ? date(p.joined) : null,
-            lastWorkingDate: p.left ? date(p.left) : null,
-          },
-        })),
+      findFirst: vi.fn(async ({ where }: { where: { employeeId: string } }) =>
+        payroll[where.employeeId] ? { id: `s-${where.employeeId}` } : null,
+      ),
+      findMany: vi.fn(async ({ where }: { where: { employeeId?: string } }) =>
+        Object.entries(payroll)
+          .filter(([id]) => !where.employeeId || id === where.employeeId)
+          .map(([id, p]) => ({
+            employeeId: id,
+            basicSalary: p.monthly,
+            hra: 0,
+            conveyance: 0,
+            medicalAllowance: 0,
+            telephoneAllowance: 0,
+            otherAllowances: 0,
+            pfEmployer: 0,
+            esi: 0,
+            employee: {
+              ...person(id),
+              status: p.status ?? "ACTIVE",
+              dateOfJoining: p.joined ? date(p.joined) : null,
+              lastWorkingDate: p.left ? date(p.left) : null,
+            },
+          })),
       ),
     },
     leaveRequest: {
@@ -93,12 +110,34 @@ vi.mock("@/server/db", () => ({
       })),
     },
     projectTeam: { findFirst: vi.fn(async () => null) },
+    fixedCostMonth: {
+      // Newest first, up to the month asked about, as loadFixedMonths reads them.
+      findMany: vi.fn(async ({ where }: { where: { month: { lte: string } } }) =>
+        fixedMonths
+          .filter((m) => m.month <= where.month.lte)
+          .sort((a, b) => b.month.localeCompare(a.month))
+          .map((m) => ({
+            month: m.month,
+            updatedAt: date(`${m.month}-01`),
+            updatedById: null,
+            items: m.items,
+            projects: m.projectIds.map((projectId) => ({ projectId })),
+          })),
+      ),
+    },
+    holiday: {
+      findMany: vi.fn(async ({ where }: { where: { date: { gte: Date; lte: Date } } }) =>
+        holidays
+          .filter((h) => h.day >= day(where.date.gte) && h.day <= day(where.date.lte))
+          .map((h) => ({ date: date(h.day), name: h.name })),
+      ),
+    },
   },
 }))
 
 vi.mock("@/lib/permissions", () => ({ hasPermission: () => false }))
 
-import { getBoard } from "./cost.service"
+import { getBoard, getMyCost } from "./cost.service"
 import { weeklyCostAfterLop } from "../lib/cost"
 import type { CostBoard } from "../types"
 
@@ -156,6 +195,8 @@ beforeEach(() => {
     g: { monthly: 26000, status: "RESIGNED" }, // gone, no last day on file
   }
   managerOf = {}
+  fixedMonths = []
+  holidays = []
 })
 
 describe("a week", () => {
@@ -242,5 +283,163 @@ describe("bad ranges", () => {
       expect(r.status).toBe(422)
       expect(r.error).toContain(message)
     }
+  })
+})
+
+// November 2026 has 21 working days. 1,68,000 shared by one project (P):
+// 1,68,000 / (1 x 21 x 8) = 1,000 per project hour.
+const NOV: Fixed = {
+  month: "2026-11",
+  items: [{ name: "Rent", amount: 168000 }],
+  projectIds: ["p"],
+}
+const fixedOf = (b: CostBoard, id: string, project: string | null) =>
+  personIn(b, id)?.rows.find((r) => r.project.id === project)?.fixed ?? 0
+
+describe("fixed cost", () => {
+  it("charges each hour on an active project the month's rate, on top of pay", async () => {
+    fixedMonths = [NOV]
+    const b = await board({ week: WEEK })
+    // Asha: 4h on P at 1,000; Q isn't ticked; no-project hours carry nothing.
+    expect(fixedOf(b, "a", "p")).toBe(4000)
+    expect(fixedOf(b, "a", "q")).toBe(0)
+    expect(fixedOf(b, "a", null)).toBe(0)
+    expect(personIn(b, "a")?.fixed).toBe(4000)
+    // Chirag: 8h on P.
+    expect(personIn(b, "c")?.fixed).toBe(8000)
+    // Pay is untouched; total and per hour include the fixed cost.
+    const row = personIn(b, "a")!.rows.find((r) => r.project.id === "p")!
+    expect(row).toMatchObject({ cost: 6000, fixed: 4000, total: 10000, costPerHour: 2500 })
+    expect(b.totals).toMatchObject({
+      fixed: 12000,
+      allocated: WEEKLY_A + weeklyCostAfterLop(26000, 1),
+    })
+  })
+
+  it("adds up a project's fixed cost from everyone's hours on it", async () => {
+    fixedMonths = [NOV]
+    const b = await board({ week: WEEK })
+    const p = b.byProject.find((r) => r.project.id === "p")!
+    expect(p.fixed).toBe(fixedOf(b, "a", "p") + fixedOf(b, "c", "p"))
+    expect(p.total).toBe(p.cost + p.fixed)
+    expect(p.costPerHour).toBe(Math.round((p.total / p.hours) * 100) / 100)
+    // Bala has no salary structure: his 5h stay out, fixed cost included.
+    expect(p.hours).toBe(12)
+  })
+
+  it("names the hours on projects not ticked as active", async () => {
+    fixedMonths = [NOV]
+    const b = await board({ week: WEEK })
+    expect(b.fixedSkipped).toEqual([
+      { project: { id: "q", name: "Project Q", shortName: "Q" }, hours: 4 },
+    ])
+  })
+
+  it("measures the charged amount against the days' share of the month", async () => {
+    fixedMonths = [NOV]
+    const b = await board({ week: WEEK })
+    // Five of November's 21 working days.
+    expect(b.totals.fixedForDays).toBe(40000)
+    expect(b.fixedMonths).toEqual([
+      {
+        month: "2026-11",
+        source: "saved",
+        sourceMonth: "2026-11",
+        total: 168000,
+        projects: 1,
+        workingDays: 21,
+        perHour: 1000,
+        forDays: 40000,
+      },
+    ])
+  })
+
+  it("carries the latest earlier month into one with nothing saved, at its own working days", async () => {
+    fixedMonths = [NOV]
+    holidays = [{ day: "2026-12-25", name: "Christmas" }]
+    const b = await board({ week: NEXT })
+    const dec = b.fixedMonths.find((m) => m.month === "2026-12")!
+    // December: 23 weekdays less Christmas = 22, so 1,68,000 / (22 x 8).
+    expect(dec).toMatchObject({ source: "carried", sourceMonth: "2026-11", workingDays: 22 })
+    expect(dec.perHour).toBeCloseTo(954.55, 2)
+    // Asha's 8h on P on 1 Dec take December's rate.
+    expect(fixedOf(b, "a", "p")).toBeCloseTo((8 * 168000) / (22 * 8), 2)
+    // Monday 30 Nov is November's: one working day of it.
+    expect(b.fixedMonths.find((m) => m.month === "2026-11")?.forDays).toBe(8000)
+  })
+
+  it("charges nothing, and says so, for a month not set up or with nothing ticked", async () => {
+    let b = await board({ week: WEEK })
+    expect(b.totals).toMatchObject({ fixed: 0, fixedForDays: 0 })
+    expect(b.fixedMonths[0]).toMatchObject({ source: "none", perHour: null })
+    expect(b.fixedSkipped).toEqual([])
+
+    fixedMonths = [{ ...NOV, projectIds: [] }]
+    b = await board({ week: WEEK })
+    expect(b.totals.fixed).toBe(0)
+    expect(b.fixedMonths[0]).toMatchObject({ source: "saved", projects: 0, perHour: null })
+    // Nothing ticked: all of the days' fixed cost shows as not charged.
+    expect(b.totals.fixedForDays).toBe(40000)
+  })
+
+  it("adds the days of a week up to the week", async () => {
+    fixedMonths = [NOV]
+    const fixedSum = (bs: CostBoard[]) => {
+      const out: Record<string, number> = {}
+      for (const b of bs)
+        for (const p of b.people)
+          for (const r of p.rows) {
+            const k = `${p.person.id}|${r.project.id}`
+            out[k] = Math.round(((out[k] ?? 0) + r.fixed) * 100) / 100
+          }
+      return out
+    }
+    const days = await Promise.all(daysOf(WEEK, 7).map((d) => board({ from: d, to: d })))
+    expect(fixedSum(days)).toEqual(fixedSum([await board({ week: WEEK })]))
+    const forDays = days.reduce((s, b) => s + b.totals.fixedForDays, 0)
+    expect(Math.round(forDays)).toBe(40000)
+  })
+
+  it("shows a manager no fixed cost at all", async () => {
+    fixedMonths = [NOV]
+    managerOf = { a: "boss" }
+    const b = await board({ week: WEEK }, MANAGER)
+    expect(b.fixedMonths).toEqual([])
+    expect(b.totals.fixed).toBe(0)
+    expect(personIn(b, "a")?.rows.every((r) => r.fixed === 0 && r.total === 0)).toBe(true)
+  })
+})
+
+describe("their own Project cost tab", () => {
+  const as = (id: string) => ({ user: { id, roles: ["employee"] } }) as unknown as Session
+
+  it("gives someone with a salary structure their own card, and only theirs", async () => {
+    fixedMonths = [NOV]
+    const r = await getMyCost({ from: WEEK, to: "2026-11-29" }, as("a"))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.data.hasSalary).toBe(true)
+    expect(r.data.person?.person.id).toBe("a")
+    // The same figures HR sees for them.
+    expect(r.data.person).toEqual(personIn(await board({ week: WEEK }), "a"))
+    expect(r.data.fixedMonths[0]?.perHour).toBe(1000)
+  })
+
+  it("shows the pay of a week with no hours as not charged", async () => {
+    const r = await getMyCost({ from: WEEK, to: "2026-11-29" }, as("d"))
+    expect(r.ok && r.data.person).toMatchObject({ cost: 3600, totalHours: 0, rows: [] })
+  })
+
+  it("gives someone with no salary structure nothing", async () => {
+    const r = await getMyCost({ from: WEEK, to: "2026-11-29" }, as("b"))
+    expect(r).toEqual({
+      ok: true,
+      data: { from: WEEK, to: "2026-11-29", hasSalary: false, person: null, fixedMonths: [] },
+    })
+  })
+
+  it("defaults to this week so far", async () => {
+    const r = await getMyCost({}, as("a"))
+    expect(r.ok && r.data).toMatchObject({ from: NEXT, to: "2026-12-03" })
   })
 })

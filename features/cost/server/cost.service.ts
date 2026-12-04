@@ -2,10 +2,8 @@ import "server-only"
 
 import type { Session } from "next-auth"
 import { db } from "@/server/db"
-import { PERMISSIONS, SYSTEM_ROLES } from "@/lib/constants"
 import { indiaToday } from "@/lib/dates"
 import { shiftDay, type DayRange } from "@/lib/day-range"
-import { hasPermission } from "@/lib/permissions"
 import { isManagerOf } from "@/lib/reporting-line"
 import { ok, runAction, type ActionResult } from "@/server/action-result"
 import { VISIBLE_EMPLOYEE_FILTER } from "@/server/selects"
@@ -26,26 +24,29 @@ import {
   type WeekSplit,
 } from "../lib/cost"
 import { costPresetRange } from "../lib/cost-range"
+import {
+  fixedCostForDays,
+  lastDayOfMonth,
+  monthOfDay,
+  monthsIn,
+  workingDaysBetween,
+} from "../lib/fixed-cost"
 import { boardQuerySchema, type BoardQuery } from "../schemas/cost.schema"
-import type { CostBoard, CostPerson, CostRow, PersonCost } from "../types"
-
-const HR_ROLES: string[] = [SYSTEM_ROLES.HR_MANAGER, SYSTEM_ROLES.ADMIN, SYSTEM_ROLES.ADMIN_]
+import type {
+  CostBoard,
+  CostPerson,
+  CostProject,
+  CostRow,
+  FixedMonthSummary,
+  MyCost,
+  PersonCost,
+} from "../types"
+import { canSeeMoney } from "./cost-access"
+import { loadFixedMonths, type ResolvedFixedMonth } from "./fixed-cost.queries"
 
 const DAY_MS = 86_400_000
 const dateOf = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 const isoOf = (d: Date) => d.toISOString().slice(0, 10)
-
-function isHr(session: Session): boolean {
-  return (session.user.roles ?? []).some((r) => HR_ROLES.includes(r))
-}
-
-/**
- * Money is the sensitive half. Salary figures reach HR and payroll only; a manager sees the hours
- * their people allocated and nothing in rupees.
- */
-function canSeeMoney(session: Session): boolean {
-  return isHr(session) || hasPermission(session, PERMISSIONS.PAYROLL_WRITE)
-}
 
 async function managesEmployee(userId: string, employeeId: string): Promise<boolean> {
   const [employee, team] = await Promise.all([
@@ -128,7 +129,10 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
   return runAction(async () => {
     const range = rangeOf(boardQuerySchema.parse(input), indiaToday())
     const money = canSeeMoney(session)
-    const { people, withoutSalary } = await rangeCost(range, session, money)
+    // Fixed cost is money too: priced only for viewers who may see it.
+    const fixed = money ? await loadFixedMonths(monthsIn(range.from, range.to)) : new Map()
+    const { people, withoutSalary, fixedSkipped } = await rangeCost(range, session, money, fixed)
+    const fixedMonths = [...fixed.values()].map((m) => fixedSummary(m, range))
 
     // Anything the viewer may not see is dropped before the roll-up, so a manager's totals match
     // their rows instead of hinting at the rest of the company.
@@ -142,9 +146,41 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
         overheadHours: round2(people.reduce((s, p) => s + p.overheadHours, 0)),
         allocated: round2(people.reduce((s, p) => s + p.allocated, 0)),
         unallocated: round2(people.reduce((s, p) => s + p.unallocated, 0)),
+        fixed: round2(people.reduce((s, p) => s + p.fixed, 0)),
+        fixedForDays: round2(fixedMonths.reduce((s, m) => s + m.forDays, 0)),
       },
+      fixedMonths,
+      fixedSkipped,
       withoutSalary,
       canSeeMoney: money,
+    })
+  })
+}
+
+/**
+ * Their own Project cost tab: the By person card for the signed-in person only - their pay and the
+ * fixed cost their hours carry, split across their projects. Only for someone with a salary
+ * structure; anyone else gets `hasSalary: false` and nothing more.
+ */
+export async function getMyCost(input: unknown, session: Session): Promise<ActionResult<MyCost>> {
+  return runAction<MyCost>(async () => {
+    const range = rangeOf(boardQuerySchema.parse(input), indiaToday())
+    const me = session.user.id
+    const structure = await db.salaryStructure.findFirst({
+      where: { employeeId: me, employee: VISIBLE_EMPLOYEE_FILTER },
+      select: { id: true },
+    })
+    if (!structure) {
+      return ok({ from: range.from, to: range.to, hasSalary: false, person: null, fixedMonths: [] })
+    }
+    const fixed = await loadFixedMonths(monthsIn(range.from, range.to))
+    const { people } = await rangeCost(range, session, true, fixed, me)
+    return ok({
+      from: range.from,
+      to: range.to,
+      hasSalary: true,
+      person: people.find((p) => p.person.id === me) ?? null,
+      fixedMonths: [...fixed.values()].map((m) => fixedSummary(m, range)),
     })
   })
 }
@@ -178,7 +214,14 @@ async function rangeCost(
   range: DayRange,
   session: Session,
   money: boolean,
-): Promise<{ people: PersonCost[]; withoutSalary: CostBoard["withoutSalary"] }> {
+  fixed: ReadonlyMap<string, ResolvedFixedMonth>,
+  /** Just this person (their own Project cost tab). */
+  only?: string,
+): Promise<{
+  people: PersonCost[]
+  withoutSalary: CostBoard["withoutSalary"]
+  fixedSkipped: CostBoard["fixedSkipped"]
+}> {
   const slices = weekSlices(range.from, range.to)
   // Whole weeks, Monday of the first to Sunday of the last: a week is always split as a whole.
   const weeks: DayRange = {
@@ -191,7 +234,7 @@ async function rangeCost(
       where: {
         dueDate: { gte: dateOf(weeks.from), lte: dateOf(weeks.to) },
         estimatedHours: { gt: 0 },
-        assigneeId: { not: null },
+        assigneeId: only ?? { not: null },
         assignee: VISIBLE_EMPLOYEE_FILTER,
       },
       select: {
@@ -211,7 +254,7 @@ async function rangeCost(
   const withoutSalary: CostBoard["withoutSalary"] = []
   if (money) {
     const structures = await db.salaryStructure.findMany({
-      where: { employee: VISIBLE_EMPLOYEE_FILTER },
+      where: { employee: VISIBLE_EMPLOYEE_FILTER, ...(only ? { employeeId: only } : {}) },
       select: {
         employeeId: true,
         basicSalary: true,
@@ -256,17 +299,40 @@ async function rangeCost(
       payees.set(id, { who, monthly: null, employed: { from: null, to: null }, gone: false })
     }
   }
-  if (payees.size === 0) return { people: [], withoutSalary }
+  if (payees.size === 0) return { people: [], withoutSalary, fixedSkipped: [] }
 
   // Unpaid days come off the week before it is split; paid leave does not, because the company
   // still paid for it.
   const leaves = money ? await unpaidLeaves([...payees.keys()], weeks) : []
+
+  // Fixed cost per project hour, by month, for the projects ticked as active in it.
+  const active = new Map([...fixed].map(([month, m]) => [month, new Set(m.projectIds)]))
+  const skipped = new Map<string, { project: CostProject; hours: number }>()
 
   const people: PersonCost[] = []
   for (const [employeeId, payee] of payees) {
     const mine = tasks.filter((t) => t.assigneeId === employeeId)
     const projects = new Map<string, ProjectRow>()
     for (const t of mine) if (t.project) projects.set(t.project.id, t.project)
+
+    // Each hour on an active project, on the range's own days, carries that month's rate.
+    const fixedBy = new Map<string, { hours: number; fixed: number }>()
+    for (const t of mine) {
+      if (!t.projectId || !inRange(t.day)) continue
+      const month = monthOfDay(t.day)
+      const rate = fixed.get(month)?.rate
+      if (!rate) continue
+      if (!active.get(month)?.has(t.projectId)) {
+        const at = skipped.get(t.projectId) ?? { project: projectOf(t.project), hours: 0 }
+        skipped.set(t.projectId, { project: at.project, hours: at.hours + t.estimatedHours! })
+        continue
+      }
+      const at = fixedBy.get(t.projectId) ?? { hours: 0, fixed: 0 }
+      fixedBy.set(t.projectId, {
+        hours: at.hours + t.estimatedHours!,
+        fixed: at.fixed + t.estimatedHours! * rate.perHour,
+      })
+    }
     const toEntry = (t: (typeof mine)[number]): HourEntry => ({
       projectId: t.projectId,
       hours: t.estimatedHours!,
@@ -308,28 +374,72 @@ async function rangeCost(
 
     const total = mergeSplits(splits)
     const priced = payee.monthly !== null
+    const rows = total.rows.map((r): CostRow => {
+      const pay = priced ? r.cost : 0
+      const fixedCost = r.projectId ? round2(fixedBy.get(r.projectId)?.fixed ?? 0) : 0
+      return {
+        project: projectOf(r.projectId ? projects.get(r.projectId) : null),
+        hours: r.hours,
+        cost: pay,
+        fixed: fixedCost,
+        total: round2(pay + fixedCost),
+        costPerHour: priced ? costPerHour(pay + fixedCost, r.hours) : null,
+      }
+    })
+    // Every project with fixed cost has a pay row already; this only guards against a gap.
+    for (const [projectId, f] of fixedBy) {
+      if (rows.some((r) => r.project.id === projectId)) continue
+      const fixedCost = round2(f.fixed)
+      rows.push({
+        project: projectOf(projects.get(projectId)),
+        hours: round2(f.hours),
+        cost: 0,
+        fixed: fixedCost,
+        total: fixedCost,
+        costPerHour: priced ? costPerHour(fixedCost, f.hours) : null,
+      })
+    }
     people.push({
       person: personOf(payee.who),
       monthlyCost: payee.monthly,
       cost: priced ? total.cost : null,
+      fixed: round2(rows.reduce((s, r) => s + r.fixed, 0)),
       projectHours: total.projectHours,
       overheadHours: total.overheadHours,
       totalHours: total.totalHours,
       allocated: priced ? total.allocated : 0,
       unallocated: priced ? total.unallocated : 0,
-      rows: total.rows.map(
-        (r): CostRow => ({
-          project: projectOf(r.projectId ? projects.get(r.projectId) : null),
-          hours: r.hours,
-          cost: priced ? r.cost : 0,
-          costPerHour: priced ? costPerHour(r.cost, r.hours) : null,
-        }),
-      ),
+      rows,
     })
   }
   return {
     people: people.sort((a, b) => b.totalHours - a.totalHours || (b.cost ?? 0) - (a.cost ?? 0)),
     withoutSalary,
+    fixedSkipped: [...skipped.values()]
+      .map((s) => ({ project: s.project, hours: round2(s.hours) }))
+      .sort((a, b) => b.hours - a.hours),
+  }
+}
+
+/**
+ * How a month's fixed cost was priced, and what its working days inside the range cost: the
+ * month's total over its working days, times those of them the range covers.
+ */
+function fixedSummary(m: ResolvedFixedMonth, range: DayRange): FixedMonthSummary {
+  const start = `${m.month}-01`
+  const end = lastDayOfMonth(m.month)
+  const from = range.from > start ? range.from : start
+  const to = range.to < end ? range.to : end
+  const days = workingDaysBetween(from, to, new Set(m.working.holidays))
+  return {
+    month: m.month,
+    source: m.source,
+    sourceMonth: m.sourceMonth,
+    total: m.total,
+    projects: m.projectIds.length,
+    workingDays: m.working.workingDays,
+    perHour: m.rate ? round2(m.rate.perHour) : null,
+    forDays: m.source === "none" ? 0 : fixedCostForDays(m.total, m.working.workingDays, days),
   }
 }
 
@@ -342,13 +452,15 @@ function rollUp(people: readonly PersonCost[]): CostRow[] {
       if (at) {
         at.hours = round2(at.hours + r.hours)
         at.cost = round2(at.cost + r.cost)
-        at.costPerHour = costPerHour(at.cost, at.hours)
+        at.fixed = round2(at.fixed + r.fixed)
+        at.total = round2(at.cost + at.fixed)
+        at.costPerHour = at.costPerHour === null ? null : costPerHour(at.total, at.hours)
       } else {
         by.set(key, { ...r })
       }
     }
   }
-  return [...by.values()].sort((a, b) => b.cost - a.cost || b.hours - a.hours)
+  return [...by.values()].sort((a, b) => b.total - a.total || b.hours - a.hours)
 }
 
 /** Which of these people the viewer may see at all. */

@@ -11,11 +11,17 @@ export interface CostProject {
   shortName: string | null
 }
 
-/** One project's slice of one person's week. */
+/** One project's slice of one person's days (or, rolled up, everyone's). */
 export interface CostRow {
   project: CostProject
   hours: number
+  /** Pay: the person's cost to company split by their hours. */
   cost: number
+  /** Fixed cost: hours on the project x that month's fixed cost per project hour. */
+  fixed: number
+  /** cost + fixed. */
+  total: number
+  /** total / hours. */
   costPerHour: number | null
 }
 
@@ -26,12 +32,31 @@ export interface PersonCost {
   monthlyCost: number | null
   /** Their pay for the days shown (null when the viewer may not see money). */
   cost: number | null
+  /** Fixed cost their project hours carry (0 when the viewer may not see money). */
+  fixed: number
   projectHours: number
   overheadHours: number
   totalHours: number
   allocated: number
   unallocated: number
   rows: CostRow[]
+}
+
+/** How a month's fixed cost was priced on the board. */
+export interface FixedMonthSummary {
+  /** "2026-12" */
+  month: string
+  /** Saved for this month, carried from an earlier month, or not set up at all. */
+  source: "saved" | "carried" | "none"
+  /** The month whose figures were used ("carried"). */
+  sourceMonth: string | null
+  total: number
+  projects: number
+  workingDays: number
+  /** Null when it can't be priced: not set up, no projects ticked, or no working days. */
+  perHour: number | null
+  /** The month's fixed cost for the working days of the range that fall in it. */
+  forDays: number
 }
 
 export interface CostBoard {
@@ -44,13 +69,68 @@ export interface CostBoard {
   totals: {
     projectHours: number
     overheadHours: number
+    /** Pay charged to projects. */
     allocated: number
+    /** Pay that reached no project. */
     unallocated: number
+    /** Fixed cost charged to projects (hours on active projects x rate). */
+    fixed: number
+    /** The fixed cost of the days shown, by working day: what `fixed` is measured against. */
+    fixedForDays: number
   }
+  /** Each month the days touch, and how its fixed cost was priced. Empty without money. */
+  fixedMonths: FixedMonthSummary[]
+  /** Hours on projects not ticked as active in their month: no fixed cost on them. */
+  fixedSkipped: { project: CostProject; hours: number }[]
   /**
    * People who logged hours on these days but have no salary structure. They are left out of every
    * figure above, never estimated. Only for viewers who may see money; empty otherwise.
    */
   withoutSalary: { person: CostPerson; hours: number }[]
   canSeeMoney: boolean
+}
+
+/** GET /api/cost/me: the signed-in person's own By person card (their profile's Project cost tab). */
+export interface MyCost {
+  from: string
+  to: string
+  /** No salary structure: no tab, and nothing else is returned. */
+  hasSalary: boolean
+  /** Null with no salary structure, or when they weren't employed on these days. */
+  person: PersonCost | null
+  fixedMonths: FixedMonthSummary[]
+}
+
+/** A project offered in the "active projects" list. */
+export interface FixedCostProjectOption {
+  id: string
+  name: string
+  shortName: string | null
+  code: string
+  status: string
+}
+
+/** GET /api/cost/fixed?month=YYYY-MM: the Fixed cost tab for one month. */
+export interface FixedCostView {
+  month: string
+  /** Saved for this month, carried from an earlier month, or the starting figures (none saved). */
+  source: "saved" | "carried" | "none"
+  sourceMonth: string | null
+  items: { name: string; amount: number }[]
+  /** Ticked as active. */
+  projectIds: string[]
+  /** Every project in the Projects section, in its order. */
+  projects: FixedCostProjectOption[]
+  weekdays: number
+  holidays: { date: string; name: string }[]
+  workingDays: number
+  hoursPerDay: number
+  total: number
+  perProject: number | null
+  perProjectDay: number | null
+  perHour: number | null
+  /** Admins may change it; HR and payroll may only look. */
+  canEdit: boolean
+  updatedAt: string | null
+  updatedByName: string | null
 }
