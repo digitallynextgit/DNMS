@@ -281,6 +281,37 @@ describe("saving", () => {
     expect((await view("2027-02")).sourceMonth).toBe("2027-01")
   })
 
+  it("counts RUDIONE and LEOCYM as one active project", async () => {
+    const RD = "e07302f7-9155-4875-9ff6-f7a7ae27d479"
+    const LCM = "3ef78fad-9a04-42a5-aa09-01aff32c39f6"
+    store.projects.push(
+      { id: RD, name: "RUDIONE", status: "ACTIVE" },
+      { id: LCM, name: "LEOCYM", status: "ACTIVE" },
+    )
+    const r = await save({ month: "2026-12", items: KARAN_ROWS, projectIds: ["p1", RD, LCM] })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.data).toMatchObject({ projectIds: ["p1", RD, LCM], activeCount: 2 })
+    expect(r.data.combined).toEqual([[RD, LCM]])
+    // 2,68,000 / (2 x 22 x 8), not / 3.
+    expect(r.data.perHour).toBeCloseTo(268000 / (2 * 22 * 8), 2)
+    expect(audit.calls[0]).toMatchObject({ changes: { after: { projects: 2 } } })
+
+    // Ticking only one of them ticks both.
+    const one = await save({ month: "2027-01", items: KARAN_ROWS, projectIds: ["p1", RD] })
+    expect(one.ok && one.data).toMatchObject({ projectIds: ["p1", RD, LCM], activeCount: 2 })
+    // A month saved before with only one of them still reads as both.
+    store.months.push({
+      id: "old",
+      month: "2027-02",
+      updatedAt: new Date(),
+      updatedById: null,
+      items: [{ name: "Rent", amount: 100, sortOrder: 0 }],
+      projectIds: [LCM],
+    })
+    expect(await view("2027-02")).toMatchObject({ projectIds: [RD, LCM], activeCount: 1 })
+  })
+
   it("never names the hidden admin account", async () => {
     const r = await save({ month: "2026-12", items: KARAN_ROWS, projectIds: TEN }, HIDDEN)
     expect(r.ok && r.data.updatedByName).toBeNull()

@@ -20,6 +20,42 @@ export const DEFAULT_FIXED_COSTS: readonly { name: string; amount: number }[] = 
   { name: "Water bill", amount: 1100 },
 ]
 
+/**
+ * Projects that count as ONE active project when the fixed cost is shared (Karan, 4 Dec 2026):
+ * RUDIONE and LEOCYM are run as one. Ticked together, counted once; each still carries the per hour
+ * rate on its own hours. Project ids, which are unique across companies.
+ */
+export const COMBINED_PROJECTS: readonly (readonly string[])[] = [
+  [
+    "e07302f7-9155-4875-9ff6-f7a7ae27d479", // RUDIONE (RD)
+    "3ef78fad-9a04-42a5-aa09-01aff32c39f6", // LEOCYM (LCM)
+  ],
+]
+
+/** The projects counted as one with this one (itself included), or null when it stands alone. */
+export function combinedWith(projectId: string): readonly string[] | null {
+  return COMBINED_PROJECTS.find((g) => g.includes(projectId)) ?? null
+}
+
+/**
+ * The ticked projects with each combined group made whole: ticking RUDIONE ticks LEOCYM too, since
+ * they are one project. Order kept, no repeats.
+ */
+export function expandCombined(projectIds: readonly string[]): string[] {
+  const out: string[] = []
+  for (const id of projectIds) {
+    for (const member of combinedWith(id) ?? [id]) if (!out.includes(member)) out.push(member)
+  }
+  return out
+}
+
+/** How many active projects these ticked ones make: a combined group counts once. */
+export function countActiveProjects(projectIds: Iterable<string>): number {
+  const keys = new Set<string>()
+  for (const id of projectIds) keys.add(combinedWith(id)?.[0] ?? id)
+  return keys.size
+}
+
 export const MAX_FIXED_COST_ITEMS = 30
 export const MAX_FIXED_COST_AMOUNT = 100_000_000
 

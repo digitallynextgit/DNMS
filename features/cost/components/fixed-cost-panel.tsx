@@ -151,7 +151,8 @@ function SourceNote({ data }: { data: FixedCostView }) {
 
 /** The sum, one step at a time, with this month's numbers. */
 function Formula({ data }: { data: FixedCostView }) {
-  const projects = data.projectIds.length
+  // RUDIONE and LEOCYM ticked together count once.
+  const projects = data.activeCount
   const steps: { label: string; value: string; sub: string }[] = [
     {
       label: "Fixed cost this month",
@@ -369,15 +370,55 @@ function CostsCard({ data }: { data: FixedCostView }) {
   )
 }
 
+/** One line of the active projects list: a project, or projects that count as one. */
+interface ProjectLine {
+  ids: string[]
+  /** "RD" or "RD/LCM". */
+  short: string
+  /** "RUDIONE" or "RUDIONE / LEOCYM". */
+  name: string
+  status: string
+  search: string
+}
+
+/** The projects as the list shows them: RUDIONE and LEOCYM as one line, ticked together. */
+function projectLines(data: FixedCostView): ProjectLine[] {
+  const byId = new Map(data.projects.map((p) => [p.id, p]))
+  const seen = new Set<string>()
+  const lines: ProjectLine[] = []
+  for (const p of data.projects) {
+    if (seen.has(p.id)) continue
+    const group = data.combined.find((g) => g.includes(p.id))
+    const members = group
+      ? group.flatMap((id) => {
+          const m = byId.get(id)
+          return m ? [m] : []
+        })
+      : [p]
+    for (const m of members) seen.add(m.id)
+    lines.push({
+      ids: members.map((m) => m.id),
+      short: members.map((m) => m.shortName ?? m.name).join("/"),
+      name: members.map((m) => m.name).join(" / "),
+      status: p.status,
+      search: members
+        .flatMap((m) => [m.name, m.shortName ?? "", m.code])
+        .join(" ")
+        .toLowerCase(),
+    })
+  }
+  return lines
+}
+
 function ProjectsCard({ data }: { data: FixedCostView }) {
   const [open, setOpen] = React.useState(false)
-  const ticked = data.projects.filter((p) => data.projectIds.includes(p.id))
+  const ticked = projectLines(data).filter((l) => l.ids.some((id) => data.projectIds.includes(id)))
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
         <CardTitle className="text-sm">
           Active projects{" "}
-          <span className="text-muted-foreground font-normal">({ticked.length})</span>
+          <span className="text-muted-foreground font-normal">({data.activeCount})</span>
         </CardTitle>
         {data.canEdit && (
           <Button variant="outline" className="h-7 gap-1.5" onClick={() => setOpen(true)}>
@@ -392,9 +433,13 @@ function ProjectsCard({ data }: { data: FixedCostView }) {
           </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
-            {ticked.map((p) => (
-              <Badge key={p.id} variant="secondary" title={p.name}>
-                {p.shortName ?? p.name}
+            {ticked.map((l) => (
+              <Badge
+                key={l.ids.join("+")}
+                variant="secondary"
+                title={l.ids.length > 1 ? `${l.name} (counted as one project)` : l.name}
+              >
+                {l.short}
               </Badge>
             ))}
           </div>
@@ -410,24 +455,25 @@ function ChooseProjectsDialog({ data, onClose }: { data: FixedCostView; onClose:
   const save = useSaveFixedCost()
   const [picked, setPicked] = React.useState<ReadonlySet<string>>(() => new Set(data.projectIds))
   const [search, setSearch] = React.useState("")
+  const lines = React.useMemo(() => projectLines(data), [data])
   const q = search.trim().toLowerCase()
-  const shown = q
-    ? data.projects.filter((p) =>
-        [p.name, p.shortName ?? "", p.code].some((s) => s.toLowerCase().includes(q)),
-      )
-    : data.projects
-  const toggle = (id: string, on: boolean) =>
+  const shown = q ? lines.filter((l) => l.search.includes(q)) : lines
+  // A combined line ticks and unticks all of its projects together.
+  const toggle = (ids: readonly string[], on: boolean) =>
     setPicked((s) => {
       const next = new Set(s)
-      if (on) next.add(id)
-      else next.delete(id)
+      for (const id of ids) {
+        if (on) next.add(id)
+        else next.delete(id)
+      }
       return next
     })
   const changed =
     picked.size !== data.projectIds.length || data.projectIds.some((id) => !picked.has(id))
+  const count = lines.filter((l) => l.ids.some((id) => picked.has(id))).length
   const perHour =
-    picked.size > 0 && data.workingDays > 0
-      ? data.total / picked.size / data.workingDays / data.hoursPerDay
+    count > 0 && data.workingDays > 0
+      ? data.total / count / data.workingDays / data.hoursPerDay
       : null
 
   const submit = () =>
@@ -461,32 +507,37 @@ function ChooseProjectsDialog({ data, onClose }: { data: FixedCostView; onClose:
           />
         </div>
         <ul className="max-h-[50vh] divide-y overflow-y-auto rounded-sm border">
-          {shown.map((p) => {
-            const id = `fixed-cost-project-${p.id}`
+          {shown.map((l) => {
+            const id = `fixed-cost-project-${l.ids.join("-")}`
             return (
-              <li key={p.id}>
+              <li key={l.ids.join("+")}>
                 <label
                   htmlFor={id}
                   className="hover:bg-muted/40 flex cursor-pointer items-center gap-3 px-3 py-2"
                 >
                   <Checkbox
                     id={id}
-                    checked={picked.has(p.id)}
-                    onCheckedChange={(v) => toggle(p.id, v === true)}
+                    checked={l.ids.every((x) => picked.has(x))}
+                    onCheckedChange={(v) => toggle(l.ids, v === true)}
                   />
                   <span className="min-w-0 flex-1 truncate text-sm">
-                    {p.shortName ? `${p.shortName} · ` : ""}
-                    <span className={cn(p.shortName && "text-muted-foreground")}>{p.name}</span>
+                    {l.short !== l.name ? `${l.short} · ` : ""}
+                    <span className={cn(l.short !== l.name && "text-muted-foreground")}>
+                      {l.name}
+                    </span>
+                    {l.ids.length > 1 && (
+                      <span className="text-muted-foreground text-xs"> (counted as one)</span>
+                    )}
                   </span>
                   <span
                     className={cn(
                       "shrink-0 text-xs",
-                      p.status === "ACTIVE"
+                      l.status === "ACTIVE"
                         ? "text-emerald-600 dark:text-emerald-400"
                         : "text-muted-foreground",
                     )}
                   >
-                    {STATUS_LABEL[p.status] ?? p.status}
+                    {STATUS_LABEL[l.status] ?? l.status}
                   </span>
                 </label>
               </li>
@@ -499,7 +550,7 @@ function ChooseProjectsDialog({ data, onClose }: { data: FixedCostView; onClose:
           )}
         </ul>
         <p className="text-muted-foreground text-xs tabular-nums">
-          {picked.size} ticked
+          {count} {count === 1 ? "project" : "projects"} ticked
           {perHour !== null && ` · ${money2(perHour)} per project hour`}
         </p>
         <DialogFooter>

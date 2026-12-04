@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  COMBINED_PROJECTS,
   DEFAULT_FIXED_COSTS,
   FIXED_COST_HOURS_PER_DAY,
+  combinedWith,
+  countActiveProjects,
+  expandCombined,
   fixedCostForDays,
   fixedRate,
   fixedTotal,
@@ -113,6 +117,39 @@ describe("months", () => {
   it("names a month and finds a day's month", () => {
     expect(monthLabel("2026-12")).toBe("December 2026")
     expect(monthOfDay("2026-12-04")).toBe("2026-12")
+  })
+})
+
+describe("projects counted as one", () => {
+  const RD = "e07302f7-9155-4875-9ff6-f7a7ae27d479"
+  const LCM = "3ef78fad-9a04-42a5-aa09-01aff32c39f6"
+
+  it("pairs RUDIONE with LEOCYM", () => {
+    expect(COMBINED_PROJECTS).toEqual([[RD, LCM]])
+    expect(combinedWith(RD)).toEqual([RD, LCM])
+    expect(combinedWith(LCM)).toEqual([RD, LCM])
+    expect(combinedWith("other")).toBeNull()
+  })
+
+  it("counts RUDIONE and LEOCYM once, everything else one each", () => {
+    expect(countActiveProjects([])).toBe(0)
+    expect(countActiveProjects(["a", "b"])).toBe(2)
+    expect(countActiveProjects([RD, LCM])).toBe(1)
+    expect(countActiveProjects(["a", RD, "b", LCM])).toBe(3)
+    // Either one alone is still one project.
+    expect(countActiveProjects([LCM, "a"])).toBe(2)
+  })
+
+  it("ticks both when either is ticked, keeping order and no repeats", () => {
+    expect(expandCombined(["a", RD, "b"])).toEqual(["a", RD, LCM, "b"])
+    expect(expandCombined([LCM])).toEqual([RD, LCM])
+    expect(expandCombined([RD, LCM, "a"])).toEqual([RD, LCM, "a"])
+    expect(expandCombined(["a", "b"])).toEqual(["a", "b"])
+  })
+
+  it("makes the per hour rate total / (groups x days x 8)", () => {
+    const n = countActiveProjects(["a", "b", RD, LCM])
+    expect(fixedRate(268000, n, 22)!.perHour).toBeCloseTo(268000 / (3 * 22 * 8), 10)
   })
 })
 

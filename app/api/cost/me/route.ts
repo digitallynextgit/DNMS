@@ -5,9 +5,9 @@ import { withSession } from "@/server/api-handler"
 import { getMyCost, getMySalaryCheck } from "@/features/cost/server/cost.service"
 import { respond } from "@/features/cost/server/route-helpers"
 
-// The signed-in person's own cost for a span of days (My Project Cost, and the Project cost tab on
-// their profile). Only their own row, and only when they have a salary structure; nobody else's is
-// ever read here. ?summary=1 just says whether they have one (the sidebar link and the tabs).
+// The signed-in person's own cost for a span of days (My Project Cost in the sidebar). Only their
+// own row, and only when they have a salary structure; nobody else's is ever read here.
+// ?summary=1 just says whether they have one (whether the sidebar link shows).
 export const GET = withSession(
   async (req: NextRequest, _ctx: { params: Record<string, string> }, session: Session) => {
     const q = req.nextUrl.searchParams

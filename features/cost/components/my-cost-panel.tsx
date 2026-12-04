@@ -11,14 +11,14 @@ import { FixedMonthNotes, PersonCard, Tiles, type Tile } from "./cost-board"
 import { CostRangePicker, thisWeekPick, type CostRangePick } from "./cost-range-picker"
 
 /**
- * Their own Project cost tab (profile): the By person card from HR's Project cost, for themselves
+ * My Project Cost (sidebar, /cost/me): the By person card from HR's Project cost, for themselves
  * only - where their hours went, their pay split across those projects, and the fixed cost their
  * project hours carry.
  */
 export function MyCostPanel() {
   const [today] = React.useState(() => indiaToday())
   const [range, setRange] = React.useState<CostRangePick>(() => thisWeekPick(today))
-  // This week matches the profile's own check (no range), so it isn't fetched twice.
+  // This week is asked for with no range: the server's default, this week so far.
   const isThisWeek = range.preset === "week"
   const query = useMyCost(isThisWeek ? undefined : { from: range.from, to: range.to })
   const data = query.data

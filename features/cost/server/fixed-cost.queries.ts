@@ -3,6 +3,8 @@ import "server-only"
 import { db } from "@/server/db"
 import { compareProjectImportance } from "@/features/projects/lib/project-order"
 import {
+  countActiveProjects,
+  expandCombined,
   fixedRate,
   fixedTotal,
   lastDayOfMonth,
@@ -75,7 +77,8 @@ export async function loadFixedMonths(
     const row = saved.find((s) => s.month <= month) ?? null
     const working = monthWorkingDays(month, holidayDays)
     const items = row ? row.items.map((i) => ({ name: i.name, amount: i.amount })) : []
-    const projectIds = row ? row.projects.map((p) => p.projectId) : []
+    // A month saved with only one of RUDIONE / LEOCYM still has both active: they are one project.
+    const projectIds = row ? expandCombined(row.projects.map((p) => p.projectId)) : []
     const total = fixedTotal(items)
     out.set(month, {
       month,
@@ -86,7 +89,8 @@ export async function loadFixedMonths(
       total,
       working,
       holidayNames: new Map([...holidayNames].filter(([d]) => working.holidays.includes(d))),
-      rate: row ? fixedRate(total, projectIds.length, working.workingDays) : null,
+      // RUDIONE and LEOCYM ticked together count as one project (COMBINED_PROJECTS).
+      rate: row ? fixedRate(total, countActiveProjects(projectIds), working.workingDays) : null,
       updatedAt: row?.updatedAt ?? null,
       updatedById: row?.updatedById ?? null,
     })

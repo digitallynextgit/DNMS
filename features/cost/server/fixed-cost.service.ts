@@ -7,8 +7,11 @@ import { indiaToday } from "@/lib/dates"
 import { getAuditMeta } from "@/server/action-guard"
 import { fail, ok, runAction, type ActionResult } from "@/server/action-result"
 import {
+  COMBINED_PROJECTS,
   DEFAULT_FIXED_COSTS,
   FIXED_COST_HOURS_PER_DAY,
+  countActiveProjects,
+  expandCombined,
   fixedRate,
   fixedTotal,
   monthOfDay,
@@ -30,7 +33,9 @@ async function viewOf(month: string, session: Session): Promise<FixedCostView> {
   const total = fixedTotal(items)
   const known = new Set(projects.map((p) => p.id))
   const projectIds = resolved.projectIds.filter((id) => known.has(id))
-  const rate = fixedRate(total, projectIds.length, resolved.working.workingDays)
+  // RUDIONE and LEOCYM ticked together count as one (COMBINED_PROJECTS).
+  const activeCount = countActiveProjects(projectIds)
+  const rate = fixedRate(total, activeCount, resolved.working.workingDays)
   const updatedBy = resolved.updatedById
     ? await db.employee.findUnique({
         where: { id: resolved.updatedById },
@@ -44,7 +49,9 @@ async function viewOf(month: string, session: Session): Promise<FixedCostView> {
     sourceMonth: resolved.sourceMonth,
     items,
     projectIds,
+    activeCount,
     projects,
+    combined: COMBINED_PROJECTS.map((g) => [...g]),
     weekdays: resolved.working.weekdays,
     holidays: [...resolved.holidayNames].map(([date, name]) => ({ date, name })),
     workingDays: resolved.working.workingDays,
@@ -85,7 +92,9 @@ export async function saveFixedCost(
     if (!canEditFixedCost(session)) {
       return fail("Only admins can change the fixed cost", undefined, 403)
     }
-    const data = saveFixedCostSchema.parse(input)
+    const parsed = saveFixedCostSchema.parse(input)
+    // Ticking RUDIONE or LEOCYM ticks both: they are one project.
+    const data = { ...parsed, projectIds: expandCombined(parsed.projectIds) }
 
     // Only projects that exist (in this company) can be ticked.
     const found = await db.project.findMany({
@@ -147,12 +156,16 @@ export async function saveFixedCost(
         month: data.month,
         before:
           before.source === "saved"
-            ? { total: before.total, items: before.items, projects: before.projectIds.length }
+            ? {
+                total: before.total,
+                items: before.items,
+                projects: countActiveProjects(before.projectIds),
+              }
             : null,
         after: {
           total: fixedTotal(items),
           items: items.map(({ name, amount }) => ({ name, amount })),
-          projects: data.projectIds.length,
+          projects: countActiveProjects(data.projectIds),
         },
       },
       // Outside a request (a script) there are no headers to read; the save already happened.

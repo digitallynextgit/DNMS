@@ -90,11 +90,11 @@ export interface CostBoard {
   canSeeMoney: boolean
 }
 
-/** GET /api/cost/me: the signed-in person's own By person card (their profile's Project cost tab). */
+/** GET /api/cost/me: the signed-in person's own By person card (My Project Cost). */
 export interface MyCost {
   from: string
   to: string
-  /** No salary structure: no tab, and nothing else is returned. */
+  /** No salary structure: no My Project Cost link, and nothing else is returned. */
   hasSalary: boolean
   /** Null with no salary structure, or when they weren't employed on these days. */
   person: PersonCost | null
@@ -119,8 +119,12 @@ export interface FixedCostView {
   items: { name: string; amount: number }[]
   /** Ticked as active. */
   projectIds: string[]
+  /** How many active projects they make: RUDIONE and LEOCYM ticked together count once. */
+  activeCount: number
   /** Every project in the Projects section, in its order. */
   projects: FixedCostProjectOption[]
+  /** Project ids that count as one project (each group is ticked together). */
+  combined: string[][]
   weekdays: number
   holidays: { date: string; name: string }[]
   workingDays: number

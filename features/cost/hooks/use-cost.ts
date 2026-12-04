@@ -30,7 +30,7 @@ export function useCostBoard(range: DayRange) {
   })
 }
 
-/** Their own By person card. With no range: this week so far (also what decides the tab shows). */
+/** Their own By person card (My Project Cost). With no range: this week so far. */
 export function useMyCost(range?: DayRange, enabled = true) {
   return useQuery({
     queryKey: ["cost-me", range?.from ?? null, range?.to ?? null] as const,
@@ -43,7 +43,7 @@ export function useMyCost(range?: DayRange, enabled = true) {
 }
 
 /**
- * Whether they have a salary structure: shows the My Project Cost link and the Project cost tabs.
+ * Whether they have a salary structure: shows the My Project Cost link in the sidebar.
  * A light check (nothing priced), read rarely - HR adds a structure once.
  */
 export function useHasSalaryStructure(enabled = true) {

@@ -24,7 +24,6 @@ import {
   Trash2,
   CalendarCheck,
   ClipboardCheck,
-  Calculator,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -52,7 +51,6 @@ import {
   useScorecard,
   useWeeklyReview,
 } from "@/features/joinee-scorecard"
-import { MyCostPanel, useHasSalaryStructure } from "@/features/cost"
 import { useEmployee } from "@/features/employees"
 import { formatDate } from "@/lib/utils"
 import { getProbationStatus } from "@/features/employees"
@@ -97,8 +95,6 @@ export default function ProfilePage() {
   const hasScorecard = !!scorecardData?.scorecard
   const { data: weeklyData } = useWeeklyReview(userId)
   const hasWeeklyReview = !!weeklyData?.review
-  // Their own Project cost: only once HR has added a salary structure. Same query the tab opens on.
-  const hasCost = useHasSalaryStructure(!!userId)
 
   const [pwForm, setPwForm] = useState({
     currentPassword: "",
@@ -281,7 +277,6 @@ export default function ProfilePage() {
               label: "Weekly Review",
               icon: CalendarCheck,
             },
-            hasCost && { value: "project-cost", label: "Project cost", icon: Calculator },
           ]}
         />
 
@@ -668,12 +663,6 @@ export default function ProfilePage() {
         {hasWeeklyReview && userId && (
           <TabsContent value="weekly-review">
             <WeeklyReview employeeId={userId} />
-          </TabsContent>
-        )}
-
-        {hasCost && (
-          <TabsContent value="project-cost">
-            <MyCostPanel />
           </TabsContent>
         )}
       </Tabs>

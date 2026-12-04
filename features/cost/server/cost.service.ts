@@ -25,6 +25,7 @@ import {
 } from "../lib/cost"
 import { costPresetRange } from "../lib/cost-range"
 import {
+  countActiveProjects,
   fixedCostForDays,
   lastDayOfMonth,
   monthOfDay,
@@ -159,7 +160,7 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
 
 /**
  * Whether the signed-in person has a salary structure: what decides if their My Project Cost link
- * and tabs show. One cheap read, nothing priced.
+ * shows. One cheap read, nothing priced.
  */
 export async function getMySalaryCheck(
   session: Session,
@@ -174,7 +175,7 @@ export async function getMySalaryCheck(
 }
 
 /**
- * Their own Project cost tab: the By person card for the signed-in person only - their pay and the
+ * My Project Cost: the By person card for the signed-in person only - their pay and the
  * fixed cost their hours carry, split across their projects. Only for someone with a salary
  * structure; anyone else gets `hasSalary: false` and nothing more.
  */
@@ -231,7 +232,7 @@ async function rangeCost(
   session: Session,
   money: boolean,
   fixed: ReadonlyMap<string, ResolvedFixedMonth>,
-  /** Just this person (their own Project cost tab). */
+  /** Just this person (My Project Cost). */
   only?: string,
 ): Promise<{
   people: PersonCost[]
@@ -452,7 +453,7 @@ function fixedSummary(m: ResolvedFixedMonth, range: DayRange): FixedMonthSummary
     source: m.source,
     sourceMonth: m.sourceMonth,
     total: m.total,
-    projects: m.projectIds.length,
+    projects: countActiveProjects(m.projectIds),
     workingDays: m.working.workingDays,
     perHour: m.rate ? round2(m.rate.perHour) : null,
     forDays: m.source === "none" ? 0 : fixedCostForDays(m.total, m.working.workingDays, days),
