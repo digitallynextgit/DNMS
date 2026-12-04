@@ -59,8 +59,7 @@ export function FixedCostPanel() {
   const [month, setMonth] = React.useState(thisMonth)
   const query = useFixedCost(month)
   const data = query.data
-  // Next month can be set up ahead; no further.
-  const last = shiftMonth(thisMonth, 1)
+  // Any month, back or ahead: a future month can be set up in advance (Karan, 4 Dec 2026).
 
   return (
     <div className="flex flex-col gap-4">
@@ -81,7 +80,6 @@ export function FixedCostPanel() {
             size="icon"
             className="h-8 w-8"
             aria-label="Next month"
-            disabled={month >= last}
             onClick={() => setMonth((m) => shiftMonth(m, 1))}
           >
             <ChevronRight className="h-4 w-4" />
