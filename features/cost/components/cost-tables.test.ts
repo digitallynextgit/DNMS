@@ -2,7 +2,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
-import { PersonCard, ProjectTable } from "./cost-board"
+import { EVERYONE, PeopleList, PersonCard, ProjectTable } from "./cost-board"
 import { changeText } from "./project-earnings-card"
 import type { CostRow, PersonCost } from "../types"
 
@@ -146,16 +146,77 @@ describe("the earnings history line", () => {
 })
 
 describe("the By project table", () => {
-  const rows = PRASHANT.rows.map((r) => ({ ...r, units: null, earnings: null, profit: null }))
+  // A project's earnings: every unit on it (here H2S 3 units = 1,500; HG 16 units = 8,000).
+  const rows = [
+    { ...PRASHANT.rows[0]!, units: 3, earnings: 1500, profit: -2109.08 },
+    PRASHANT.rows[1]!,
+    PRASHANT.rows[2]!,
+  ]
   const out = renderToStaticMarkup(createElement(ProjectTable, { rows, money: true }))
 
-  it("has no Earnings or Profitability columns", () => {
+  it("has Earnings and Profitability again, before Per hour", () => {
     const heads = [...out.matchAll(/<th[^>]*>([^<]+)</g)].map((m) => m[1]!.trim())
-    expect(heads).toEqual(["Project", "Hours", "Pay", "Fixed", "Total", "Per hour"])
+    expect(heads).toEqual([
+      "Project",
+      "Hours",
+      "Pay",
+      "Fixed",
+      "Total",
+      "Earnings",
+      "Profitability",
+      "Per hour",
+    ])
   })
 
-  it("still adds hours, pay, fixed and total in its Total row", () => {
-    expect(text(out)).toContain("Total 8h ₹8,000 ₹1,066 ₹9,066")
-    expect(text(out)).not.toMatch(/[+−]₹/)
+  it("shows each project's earnings, units and profitability", () => {
+    expect(text(out)).toContain("H2S 4h ₹3,000 ₹609 ₹3,609 ₹1,500 3 units −₹2,109")
+    expect(text(out)).toContain("HG 3h ₹5,000 ₹457 ₹5,457 ₹8,000 16 units +₹2,543")
+  })
+
+  it("adds every column up in its Total row", () => {
+    // Earnings 9,500 against a total of 9,066: +434.
+    expect(text(out)).toContain("Total 8h ₹8,000 ₹1,066 ₹9,066 ₹9,500 +₹434")
+  })
+
+  it("draws lines between the columns and highlights the row under the pointer", () => {
+    expect(out).toContain("[&amp;_td+td]:border-l")
+    expect(out).toContain("hover:bg-muted/30")
+  })
+})
+
+describe("By person: everyone, or one person", () => {
+  const RIYA: PersonCost = {
+    ...PRASHANT,
+    person: { id: "ri", name: "Riya", employeeNo: null, designation: null },
+  }
+  const list = (personId: string) =>
+    text(
+      renderToStaticMarkup(
+        createElement(PeopleList, {
+          people: [PRASHANT, RIYA],
+          money: true,
+          personId,
+          onShowEveryone: () => {},
+        }),
+      ),
+    )
+
+  it("shows everyone by default", () => {
+    const t = list(EVERYONE)
+    expect(t).toContain("Prashant")
+    expect(t).toContain("Riya")
+  })
+
+  it("shows only the person picked", () => {
+    const t = list("ri")
+    expect(t).toContain("Riya")
+    expect(t).not.toContain("Prashant")
+  })
+
+  it("says so when the person picked has nothing on these days", () => {
+    const t = list("gone")
+    expect(t).toContain("Not on these days")
+    expect(t).toContain("Show everyone")
+    expect(t).not.toContain("Prashant")
   })
 })

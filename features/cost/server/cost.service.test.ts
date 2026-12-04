@@ -41,7 +41,7 @@ let holidays: { day: string; name: string }[] = []
 type Change = { projectId: string; earnings: number | null; from: string; at?: string }
 let earningsChanges: Change[] = []
 // Units: results entered on goal parts, credited to the part's owner.
-type Units = { ownerId: string; projectId: string; day: string; units: number }
+type Units = { ownerId: string | null; projectId: string; day: string; units: number }
 let unitResults: Units[] = []
 
 const day = (d: Date) => d.toISOString().slice(0, 10)
@@ -140,10 +140,10 @@ vi.mock("@/server/db", () => ({
         async ({
           where,
         }: {
-          where: { recordedFor: { gte: Date; lte: Date }; goal: { ownerId: { in: string[] } } }
+          where: { recordedFor: { gte: Date; lte: Date }; goal: { ownerId?: { in: string[] } } }
         }) =>
           unitResults
-            .filter((u) => where.goal.ownerId.in.includes(u.ownerId))
+            .filter((u) => !where.goal.ownerId || where.goal.ownerId.in.includes(u.ownerId ?? ""))
             .filter(
               (u) => u.day >= day(where.recordedFor.gte) && u.day <= day(where.recordedFor.lte),
             )
@@ -580,11 +580,67 @@ describe("earnings: units x earnings per unit (By person)", () => {
     expect(b.byProject.find((r) => r.project.id === "p")).toMatchObject({ hours: 12 })
   })
 
-  it("shows no earnings or profitability in By project", async () => {
-    unitResults = [{ ownerId: "a", projectId: "p", day: "2026-11-24", units: 5 }]
+  it("gives By project every unit on the project, whoever owns the part, x earnings per unit", async () => {
+    fixedMonths = [NOV]
+    unitResults = [
+      { ownerId: "a", projectId: "p", day: "2026-11-24", units: 5 },
+      // Bala has no salary structure; this part has no owner. Both still sold P units.
+      { ownerId: "b", projectId: "p", day: "2026-11-25", units: 2 },
+      { ownerId: null, projectId: "p", day: "2026-11-26", units: 1 },
+    ]
     const b = await board({ week: WEEK })
-    for (const r of b.byProject)
-      expect(r).toMatchObject({ units: null, earnings: null, profit: null })
+    const p = b.byProject.find((r) => r.project.id === "p")!
+    expect(p).toMatchObject({ units: 8, earnings: 4000 })
+    expect(p.profit).toBe(Math.round((4000 - p.total) * 100) / 100)
+    // By person credits only the owner's own units.
+    expect(rowOf(b, "a", "p")).toMatchObject({ units: 5, earnings: 2500 })
+    expect(rowOf(b, "c", "p")).toMatchObject({ units: 0, earnings: 0 })
+  })
+
+  it("leaves By project earnings empty where the project has no figure, and on no-project hours", async () => {
+    unitResults = [{ ownerId: "a", projectId: "q", day: "2026-11-24", units: 3 }]
+    const b = await board({ week: WEEK })
+    expect(b.byProject.find((r) => r.project.id === "q")).toMatchObject({
+      units: 3,
+      earnings: null,
+      profit: null,
+    })
+    expect(b.byProject.find((r) => r.project.id === null)).toMatchObject({
+      units: null,
+      earnings: null,
+      profit: null,
+    })
+    // A figure but no units: earned 0, so the cost shows as a loss.
+    const p = b.byProject.find((r) => r.project.id === "p")!
+    expect(p).toMatchObject({ units: 0, earnings: 0 })
+    expect(p.profit).toBe(-p.total)
+  })
+
+  it("gives a project that sold units but logged no hours a By project row", async () => {
+    earningsChanges.push({ projectId: "q", earnings: 100, from: "2026-11-01" })
+    // Nobody logged Q hours in the week of 30 Nov; an unowned part recorded 4 units.
+    unitResults = [{ ownerId: null, projectId: "q", day: "2026-12-02", units: 4 }]
+    const b = await board({ week: NEXT })
+    expect(b.byProject.find((r) => r.project.id === "q")).toMatchObject({
+      hours: 0,
+      total: 0,
+      units: 4,
+      earnings: 400,
+      profit: 400,
+    })
+  })
+
+  it("prices By project units at the figure on their day too", async () => {
+    earningsChanges.push({ projectId: "p", earnings: 1000, from: "2026-12-01" })
+    unitResults = [
+      { ownerId: null, projectId: "p", day: "2026-11-24", units: 2 },
+      { ownerId: null, projectId: "p", day: "2026-12-01", units: 3 },
+    ]
+    const b = await board({ from: "2026-11-23", to: "2026-12-01" })
+    expect(b.byProject.find((r) => r.project.id === "p")).toMatchObject({
+      units: 5,
+      earnings: 4000,
+    })
   })
 
   it("shows a manager no units, earnings or profitability", async () => {
@@ -592,6 +648,8 @@ describe("earnings: units x earnings per unit (By person)", () => {
     unitResults = [{ ownerId: "a", projectId: "p", day: "2026-11-24", units: 5 }]
     const b = await board({ week: WEEK }, MANAGER)
     for (const r of personIn(b, "a")!.rows)
+      expect(r).toMatchObject({ units: null, earnings: null, profit: null })
+    for (const r of b.byProject)
       expect(r).toMatchObject({ units: null, earnings: null, profit: null })
   })
 

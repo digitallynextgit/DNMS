@@ -1,9 +1,16 @@
 "use client"
 
 import * as React from "react"
-import { Info, RefreshCw } from "lucide-react"
+import { Info, RefreshCw, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { ListSkeleton } from "@/components/shared/loading-skeleton"
 import { EmptyState } from "@/components/shared/empty-state"
 import { indiaToday } from "@/lib/dates"
@@ -24,6 +31,8 @@ export function CostBoard() {
   const [today] = React.useState(() => indiaToday())
   const [range, setRange] = React.useState<CostRangePick>(() => thisWeekPick(today))
   const [view, setView] = React.useState<View>("project")
+  // By person: everyone (the default), or one person picked from the list.
+  const [personId, setPersonId] = React.useState<string>(EVERYONE)
   const board = useCostBoard({ from: range.from, to: range.to })
   const data = board.data
 
@@ -33,6 +42,9 @@ export function CostBoard() {
         <CostRangePicker range={range} onChange={setRange} today={today} />
 
         <div className="flex flex-wrap items-center gap-2">
+          {view === "person" && data && data.people.length > 0 && (
+            <PersonFilter people={data.people} value={personId} onChange={setPersonId} />
+          )}
           {board.dataUpdatedAt > 0 && (
             <span className="text-muted-foreground text-xs">
               Updated {timeOf(board.dataUpdatedAt)}
@@ -92,16 +104,81 @@ export function CostBoard() {
           {view === "project" ? (
             <ProjectTable rows={data.byProject} money={data.canSeeMoney} />
           ) : (
-            <div className="flex flex-col gap-2">
-              {data.people.map((p) => (
-                <PersonCard key={p.person.id} person={p} money={data.canSeeMoney} />
-              ))}
-            </div>
+            <PeopleList
+              people={data.people}
+              money={data.canSeeMoney}
+              personId={personId}
+              onShowEveryone={() => setPersonId(EVERYONE)}
+            />
           )}
           {data.canSeeMoney && <FixedSkipped data={data} />}
           <WithoutSalary data={data} />
         </div>
       )}
+    </div>
+  )
+}
+
+/** The person filter's "no filter" value (a Select item can't have an empty value). */
+export const EVERYONE = "everyone"
+
+/** By person: everyone, or one person from the list (everyone on the board, A-Z). */
+function PersonFilter({
+  people,
+  value,
+  onChange,
+}: {
+  people: readonly PersonCost[]
+  value: string
+  onChange: (id: string) => void
+}) {
+  const options = [...people].sort((a, b) => a.person.name.localeCompare(b.person.name))
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="h-8 w-56" aria-label="Show one person">
+        <Users className="text-muted-foreground mr-1.5 h-3.5 w-3.5 shrink-0" />
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={EVERYONE}>Everyone ({people.length})</SelectItem>
+        {options.map((p) => (
+          <SelectItem key={p.person.id} value={p.person.id}>
+            {p.person.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** By person: every person's table, or just the one picked. */
+export function PeopleList({
+  people,
+  money,
+  personId,
+  onShowEveryone,
+}: {
+  people: readonly PersonCost[]
+  money: boolean
+  /** EVERYONE, or one person's id. */
+  personId: string
+  onShowEveryone?: () => void
+}) {
+  const shown = personId === EVERYONE ? people : people.filter((p) => p.person.id === personId)
+  if (shown.length === 0) {
+    return (
+      <EmptyState
+        title="Not on these days"
+        description="The person picked has no figures on these days."
+        action={onShowEveryone ? { label: "Show everyone", onClick: onShowEveryone } : undefined}
+      />
+    )
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {shown.map((p) => (
+        <PersonCard key={p.person.id} person={p} money={money} />
+      ))}
     </div>
   )
 }
@@ -258,6 +335,10 @@ function Totals({ data }: { data: CostBoardData }) {
 }
 
 const th = "px-3 py-2 text-right font-medium whitespace-nowrap"
+/** Grid lines between every column (rows draw their own), so wide tables read across. */
+const TABLE = "w-full text-sm [&_td+td]:border-l [&_th+th]:border-l"
+const HEAD = "text-muted-foreground bg-muted/50 border-b text-xs"
+const ROW = "hover:bg-muted/30 border-b transition-colors last:border-0"
 const td = "px-3 py-2 text-right tabular-nums"
 
 /** "+₹1,400" in green, "−₹3,100" in red; "-" when the project's earnings aren't set. */
@@ -329,7 +410,7 @@ function MoneyCells({ row, earnings }: { row: CostRow; earnings: boolean }) {
 }
 
 /** The money column headings, after Hours. */
-function MoneyHeads({ earnings }: { earnings: boolean }) {
+function MoneyHeads({ earnings }: { earnings: false | "person" | "project" }) {
   return (
     <>
       <th className={th}>Pay</th>
@@ -339,7 +420,11 @@ function MoneyHeads({ earnings }: { earnings: boolean }) {
         <>
           <th
             className={th}
-            title="Units this person's goal parts recorded on the project in these days (the Owner on the Targets popup) x the project's earnings per unit (its Overview), each unit at the figure on its day."
+            title={
+              earnings === "person"
+                ? "Units this person's goal parts recorded on the project in these days (the Owner on the Targets popup) x the project's earnings per unit (its Overview), each unit at the figure on its day."
+                : "Every unit recorded on the project's goals in these days, whoever owns the part, x its earnings per unit (its Overview), each unit at the figure on its day."
+            }
           >
             Earnings
           </th>
@@ -397,23 +482,23 @@ export function ProjectTable({ rows, money }: { rows: readonly CostRow[]; money:
   return (
     <Card>
       <CardContent className="overflow-x-auto p-0">
-        <table className="w-full text-sm">
-          <thead className="text-muted-foreground bg-muted/40 border-b text-xs">
+        <table className={TABLE}>
+          <thead className={HEAD}>
             <tr>
               <th className="px-3 py-2 text-left font-medium">Project</th>
               <th className={th}>Hours</th>
-              {money && <MoneyHeads earnings={false} />}
+              {money && <MoneyHeads earnings="project" />}
               {money && <th className={th}>Per hour</th>}
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.project.id ?? "overhead"} className="border-b last:border-0">
+              <tr key={r.project.id ?? "overhead"} className={ROW}>
                 <td className={cn("px-3 py-2", !r.project.id && "text-muted-foreground italic")}>
                   {r.project.shortName ?? r.project.name}
                 </td>
                 <td className={td}>{formatHours(r.hours)}</td>
-                {money && <MoneyCells row={r} earnings={false} />}
+                {money && <MoneyCells row={r} earnings />}
                 {money && (
                   <td className={cn(td, "text-muted-foreground")}>
                     {r.costPerHour === null || !r.project.id ? "-" : formatMoney(r.costPerHour)}
@@ -424,7 +509,7 @@ export function ProjectTable({ rows, money }: { rows: readonly CostRow[]; money:
           </tbody>
           {rows.length > 0 && (
             <tfoot>
-              <TotalRow rows={rows} money={money} earnings={false} extraCells={money ? 1 : 0} />
+              <TotalRow rows={rows} money={money} earnings extraCells={money ? 1 : 0} />
             </tfoot>
           )}
         </table>
@@ -469,17 +554,17 @@ export function PersonCard({ person: p, money }: { person: PersonCost; money: bo
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-muted-foreground bg-muted/40 border-b text-xs">
+            <table className={TABLE}>
+              <thead className={HEAD}>
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Project</th>
                   <th className={th}>Hours</th>
-                  {priced && <MoneyHeads earnings />}
+                  {priced && <MoneyHeads earnings="person" />}
                 </tr>
               </thead>
               <tbody>
                 {p.rows.map((r) => (
-                  <tr key={r.project.id ?? "overhead"} className="border-b last:border-0">
+                  <tr key={r.project.id ?? "overhead"} className={ROW}>
                     <td
                       className={cn("px-3 py-2", !r.project.id && "text-muted-foreground italic")}
                     >

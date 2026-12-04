@@ -134,7 +134,12 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
     const money = canSeeMoney(session)
     // Fixed cost is money too: priced only for viewers who may see it.
     const fixed = money ? await loadFixedMonths(monthsIn(range.from, range.to)) : new Map()
-    const { people, withoutSalary, fixedSkipped } = await rangeCost(range, session, money, fixed)
+    const { people, withoutSalary, fixedSkipped, projectEarnings } = await rangeCost(
+      range,
+      session,
+      money,
+      fixed,
+    )
     const fixedMonths = [...fixed.values()].map((m) => fixedSummary(m, range))
 
     // Anything the viewer may not see is dropped before the roll-up, so a manager's totals match
@@ -143,7 +148,7 @@ export async function getBoard(input: unknown, session: Session): Promise<Action
       from: range.from,
       to: range.to,
       people,
-      byProject: rollUp(people),
+      byProject: rollUp(people, projectEarnings),
       totals: {
         projectHours: round2(people.reduce((s, p) => s + p.projectHours, 0)),
         overheadHours: round2(people.reduce((s, p) => s + p.overheadHours, 0)),
@@ -240,6 +245,7 @@ async function rangeCost(
   people: PersonCost[]
   withoutSalary: CostBoard["withoutSalary"]
   fixedSkipped: CostBoard["fixedSkipped"]
+  projectEarnings: ProjectEarningsMap
 }> {
   const slices = weekSlices(range.from, range.to)
   // Whole weeks, Monday of the first to Sunday of the last: a week is always split as a whole.
@@ -318,7 +324,9 @@ async function rangeCost(
       payees.set(id, { who, monthly: null, employed: { from: null, to: null }, gone: false })
     }
   }
-  if (payees.size === 0) return { people: [], withoutSalary, fixedSkipped: [] }
+  if (payees.size === 0) {
+    return { people: [], withoutSalary, fixedSkipped: [], projectEarnings: new Map() }
+  }
 
   // Unpaid days come off the week before it is split; paid leave does not, because the company
   // still paid for it.
@@ -327,26 +335,41 @@ async function rangeCost(
   // Fixed cost per project hour, by month, for the projects ticked as active in it.
   const active = new Map([...fixed].map(([month, m]) => [month, new Set(m.projectIds)]))
   const skipped = new Map<string, { project: CostProject; hours: number }>()
-  // Units each person sold on these days (their goal parts' results), and each project's earnings
-  // per unit over time (a change applies from its day on). Money only.
-  const units = money
-    ? await loadUnits(range, [...payees.keys()])
-    : new Map<string, UnitsByProject>()
+  // Units sold on these days (goal results), and each project's earnings per unit over time (a
+  // change applies from its day on). Money only.
+  const units = money ? await loadUnits(range) : NO_UNITS
   const earningsHistory = money
     ? await loadEarningsHistory([
         ...new Set([
           ...logged.flatMap((t) => (t.projectId ? [t.projectId] : [])),
-          ...[...units.values()].flatMap((m) => [...m.keys()]),
+          ...units.byProject.keys(),
         ]),
       ])
     : new Map<string, EarningsChange[]>()
+
+  // Each project's earnings over everything recorded on it (By project), for the projects with
+  // hours or units on these days.
+  const projectEarnings: ProjectEarningsMap = new Map()
+  if (money) {
+    const known = new Map<string, ProjectRow>()
+    for (const t of logged) if (t.project) known.set(t.project.id, t.project)
+    for (const [id, u] of units.byProject) known.set(id, u.project)
+    for (const [id, project] of known) {
+      const entries = units.byProject.get(id)?.entries ?? []
+      projectEarnings.set(id, {
+        project,
+        units: round2(entries.reduce((s, e) => s + e.units, 0)),
+        earnings: earnedBy(earningsHistory.get(id) ?? [], project.earnings, entries, range),
+      })
+    }
+  }
 
   const people: PersonCost[] = []
   for (const [employeeId, payee] of payees) {
     const mine = tasks.filter((t) => t.assigneeId === employeeId)
     const projects = new Map<string, ProjectRow>()
     for (const t of mine) if (t.project) projects.set(t.project.id, t.project)
-    const myUnits: UnitsByProject = units.get(employeeId) ?? new Map()
+    const myUnits: UnitsByProject = units.byOwner.get(employeeId) ?? new Map()
     for (const [projectId, u] of myUnits)
       if (!projects.has(projectId)) projects.set(projectId, u.project)
 
@@ -416,16 +439,15 @@ async function rangeCost(
     ): { units: number | null; earnings: number | null } => {
       if (!priced || !projectId) return { units: null, earnings: null }
       const entries = myUnits.get(projectId)?.entries ?? []
-      const count = round2(entries.reduce((s, e) => s + e.units, 0))
-      let history = earningsHistory.get(projectId) ?? []
-      // A figure set before the history existed: it has always applied.
-      const flat = projects.get(projectId)?.earnings ?? null
-      if (history.length === 0 && flat !== null) {
-        history = [{ earnings: flat, effectiveFrom: "0000-01-01", changedAt: "" }]
+      return {
+        units: round2(entries.reduce((s, e) => s + e.units, 0)),
+        earnings: earnedBy(
+          earningsHistory.get(projectId) ?? [],
+          projects.get(projectId)?.earnings ?? null,
+          entries,
+          range,
+        ),
       }
-      // No figure in force on any of these days (never set, or cleared before them): not set.
-      if (!hasFigureBetween(history, range.from, range.to)) return { units: count, earnings: null }
-      return { units: count, earnings: unitEarnings(history, entries) }
     }
     const moneyOf = (projectId: string | null, rowTotal: number) => {
       const e = earningsOf(projectId)
@@ -497,8 +519,15 @@ async function rangeCost(
     fixedSkipped: [...skipped.values()]
       .map((s) => ({ project: s.project, hours: round2(s.hours) }))
       .sort((a, b) => b.hours - a.hours),
+    projectEarnings,
   }
 }
+
+/** A project's units and earnings over everything recorded on it on these days. */
+type ProjectEarningsMap = Map<
+  string,
+  { project: ProjectRow; units: number; earnings: number | null }
+>
 
 /**
  * How a month's fixed cost was priced, and what its working days inside the range cost: the
@@ -522,11 +551,16 @@ function fixedSummary(m: ResolvedFixedMonth, range: DayRange): FixedMonthSummary
   }
 }
 
-function rollUp(people: readonly PersonCost[]): CostRow[] {
+/**
+ * Everyone's rows per project. A project's earnings are every unit recorded on its goals on these
+ * days (whoever owns the part, or nobody) x its earnings per unit; profitability is that less the
+ * project's total cost. A project that sold units but logged no hours still gets a row.
+ */
+function rollUp(people: readonly PersonCost[], projectEarnings: ProjectEarningsMap): CostRow[] {
   const by = new Map<string, CostRow>()
   for (const p of people) {
     for (const r of p.rows) {
-      // Units-only rows (no hours, no cost) belong to By person alone.
+      // Units-only rows (no hours, no cost): the project's own earnings cover them below.
       if (r.hours === 0 && r.total === 0) continue
       const key = r.project.id ?? "__overhead__"
       const at = by.get(key)
@@ -541,33 +575,58 @@ function rollUp(people: readonly PersonCost[]): CostRow[] {
       }
     }
   }
-  // Earnings and profitability are each person's units, so By project carries neither (Karan).
-  return [...by.values()]
-    .map((r) => ({ ...r, units: null, earnings: null, profit: null }))
+  for (const [id, pe] of projectEarnings) {
+    if (by.has(id) || pe.earnings === null || pe.units <= 0) continue
+    by.set(id, {
+      project: projectOf(pe.project),
+      hours: 0,
+      cost: 0,
+      fixed: 0,
+      total: 0,
+      costPerHour: null,
+      units: null,
+      earnings: null,
+      profit: null,
+    })
+  }
+  return [...by.entries()]
+    .map(([key, r]) => {
+      const pe = r.project.id ? projectEarnings.get(key) : undefined
+      if (!pe) return { ...r, units: null, earnings: null, profit: null }
+      return {
+        ...r,
+        units: pe.units,
+        earnings: pe.earnings,
+        profit: profitOf(pe.earnings, r.total),
+      }
+    })
     .sort((a, b) => b.total - a.total || b.hours - a.hours)
 }
 
-/** Units one person's goal parts recorded on a project, by day. */
+/** Units recorded on a project, by day. */
 type UnitsByProject = Map<
   string,
   { project: ProjectRow; entries: { day: string; units: number }[] }
 >
 
+interface RangeUnits {
+  /** Each person's own: the results on goal parts they own (the Owner on the Targets popup). */
+  byOwner: Map<string, UnitsByProject>
+  /** Everything recorded on each project's goals, whoever owns the part (or nobody). */
+  byProject: UnitsByProject
+}
+
+const NO_UNITS: RangeUnits = { byOwner: new Map(), byProject: new Map() }
+
 /**
- * Units each of these people sold on these days: the results entered on goal parts they own (the
- * Owner on the Targets popup), by project. Parts with no owner credit nobody; deleted goals don't
- * count. Results are units (orders are kept beside them, never multiplied).
+ * Units sold on these days: the results entered on goals, by part owner and by project. Deleted
+ * goals don't count. Results are units (orders are kept beside them, never multiplied).
  */
-async function loadUnits(
-  range: DayRange,
-  employeeIds: string[],
-): Promise<Map<string, UnitsByProject>> {
-  const out = new Map<string, UnitsByProject>()
-  if (employeeIds.length === 0) return out
+async function loadUnits(range: DayRange): Promise<RangeUnits> {
   const rows = await db.projectGoalResult.findMany({
     where: {
       recordedFor: { gte: dateOf(range.from), lte: dateOf(range.to) },
-      goal: { ownerId: { in: employeeIds }, isActive: true },
+      goal: { isActive: true },
     },
     select: {
       value: true,
@@ -575,16 +634,41 @@ async function loadUnits(
       goal: { select: { ownerId: true, project: { select: PROJECT_SELECT } } },
     },
   })
+  const out: RangeUnits = { byOwner: new Map(), byProject: new Map() }
+  const add = (map: UnitsByProject, project: ProjectRow, day: string, units: number) => {
+    const at = map.get(project.id) ?? { project, entries: [] }
+    at.entries.push({ day, units })
+    map.set(project.id, at)
+  }
   for (const r of rows) {
+    const day = isoOf(r.recordedFor)
+    add(out.byProject, r.goal.project, day, r.value)
     const owner = r.goal.ownerId
     if (!owner) continue
-    const byProject = out.get(owner) ?? new Map()
-    const at = byProject.get(r.goal.project.id) ?? { project: r.goal.project, entries: [] }
-    at.entries.push({ day: isoOf(r.recordedFor), units: r.value })
-    byProject.set(r.goal.project.id, at)
-    out.set(owner, byProject)
+    const mine = out.byOwner.get(owner) ?? new Map()
+    add(mine, r.goal.project, day, r.value)
+    out.byOwner.set(owner, mine)
   }
   return out
+}
+
+/**
+ * What some units earned a project: each at the per-unit figure in force on its day. Null when no
+ * figure is in force on any day of the range (never set, or cleared before it).
+ */
+function earnedBy(
+  history: readonly EarningsChange[],
+  flat: number | null,
+  entries: readonly { day: string; units: number }[],
+  range: DayRange,
+): number | null {
+  // A figure set before the history existed: it has always applied.
+  const changes =
+    history.length === 0 && flat !== null
+      ? [{ earnings: flat, effectiveFrom: "0000-01-01", changedAt: "" }]
+      : history
+  if (!hasFigureBetween(changes, range.from, range.to)) return null
+  return unitEarnings(changes, entries)
 }
 
 /** Each project's earnings changes, oldest first (lib/earnings.ts applies them by day). */
