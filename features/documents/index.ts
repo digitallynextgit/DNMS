@@ -2,6 +2,7 @@
 export * from "./components/document-card"
 export * from "./components/document-list"
 export * from "./components/job-description-page"
+export * from "./components/profile-documents"
 export * from "./components/document-upload-dialog"
 export * from "./components/employee-documents-upload-dialog"
 export * from "./hooks/use-documents"

@@ -12,10 +12,11 @@ import {
   useDeleteDocument,
   useDeleteEmployeeDocument,
 } from "@/features/documents/hooks/use-documents"
-import type { DocumentScope } from "../types"
+import type { DocumentScope, EmployeeDocumentScope } from "../types"
 
 interface DocumentListProps {
   employeeId?: string
+  employeeScope?: EmployeeDocumentScope
   isLoading?: boolean
   canUpload?: boolean
   canDelete?: boolean
@@ -52,16 +53,18 @@ function DocumentListSkeleton() {
 
 function EmployeeDocumentListInner({
   employeeId,
+  scope,
   canDelete,
   canUpload,
   onUploadClick,
 }: {
   employeeId: string
+  scope?: EmployeeDocumentScope
   canDelete?: boolean
   canUpload?: boolean
   onUploadClick?: () => void
 }) {
-  const { data: documents, isLoading } = useEmployeeDocuments(employeeId)
+  const { data: documents, isLoading } = useEmployeeDocuments(employeeId, scope)
   const deleteMutation = useDeleteEmployeeDocument(employeeId)
 
   if (isLoading) return <DocumentListSkeleton />
@@ -70,8 +73,12 @@ function EmployeeDocumentListInner({
     return (
       <EmptyState
         icon={FolderOpen}
-        title="No documents uploaded yet"
-        description="Upload identity, academic, or employment documents for this employee."
+        title={scope === "hr" ? "No HR documents uploaded yet" : "No documents uploaded yet"}
+        description={
+          scope === "hr"
+            ? "Only HR and admins can view documents uploaded here."
+            : "Upload identity, academic, or employment documents for this employee."
+        }
         action={
           canUpload && onUploadClick
             ? { label: "Upload Document", onClick: onUploadClick }
@@ -172,6 +179,7 @@ function CompanyDocumentListInner({
 
 export function DocumentList({
   employeeId,
+  employeeScope,
   canUpload,
   canDelete,
   selectedCategory,
@@ -185,6 +193,7 @@ export function DocumentList({
     return (
       <EmployeeDocumentListInner
         employeeId={employeeId}
+        scope={employeeScope}
         canDelete={canDelete}
         canUpload={canUpload}
         onUploadClick={onUploadClick}

@@ -5,9 +5,10 @@ import {
   uploadEmployeeDocument,
 } from "@/features/documents/server/employee-documents.service"
 
-export const GET = withErrorHandler(async (_req: NextRequest, ctx: { params: { id: string } }) => {
+export const GET = withErrorHandler(async (req: NextRequest, ctx: { params: { id: string } }) => {
   const { id } = ctx.params
-  return respond(await getEmployeeDocuments(id))
+  const scope = req.nextUrl.searchParams.get("scope") === "hr" ? "hr" : "employee"
+  return respond(await getEmployeeDocuments(id, scope))
 })
 
 // A route handler, not a Server Action, so large files aren't capped by the 1 MB action body limit.

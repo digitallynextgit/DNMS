@@ -11,7 +11,7 @@ export const GET = withCron("document-expiry", async () => {
     horizon.setDate(horizon.getDate() + 30)
 
     const employeeDocs = await db.employeeDocument.findMany({
-      where: { expiresAt: { gte: now, lte: horizon } },
+      where: { hrOnly: false, expiresAt: { gte: now, lte: horizon } },
       select: { id: true, title: true, expiresAt: true, employeeId: true },
     })
     const companyDocs = await db.document.findMany({

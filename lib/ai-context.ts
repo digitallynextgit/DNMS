@@ -1,7 +1,7 @@
 import "server-only"
 
 import { db } from "@/server/db"
-import { hasPermission } from "@/lib/permissions"
+import { canManageHrDocuments, hasPermission } from "@/lib/permissions"
 import { PERMISSIONS, SYSTEM_ROLES } from "@/lib/constants"
 import { getAwayDaysForMany } from "@/features/leave/server/day-status.queries"
 import { leadConditions, ledBy } from "@/features/projects/lib/project-leads"
@@ -443,14 +443,27 @@ export interface AccessibleDoc {
   ownerName: string | null
 }
 
-/** Company docs are visible to all; employee docs only to their owner, or anyone with employee:read. */
+/** Apply the employee and HR document visibility rules before offering files to the assistant. */
 export async function listAccessibleDocuments(session: Session): Promise<AccessibleDoc[]> {
   const userId = session.user.id
   const canReadAll = hasPermission(session, PERMISSIONS.EMPLOYEE_READ)
+  const canManageHr = canManageHrDocuments(session.user.roles)
 
   const [companyDocs, employeeDocs] = await Promise.all([
     db.document.findMany({
-      where: canReadAll ? {} : { OR: [{ isCompanyDoc: true }, { employeeId: userId }] },
+      where: {
+        AND: [
+          canReadAll ? {} : { OR: [{ isCompanyDoc: true }, { employeeId: userId }] },
+          canManageHr
+            ? {}
+            : {
+                OR: [
+                  { adminOnly: false },
+                  { isCompanyDoc: true, employeeId: null, category: "JOB_DESCRIPTION" },
+                ],
+              },
+        ],
+      },
       select: {
         id: true,
         title: true,
@@ -466,7 +479,10 @@ export async function listAccessibleDocuments(session: Session): Promise<Accessi
       take: 200,
     }),
     db.employeeDocument.findMany({
-      where: canReadAll ? {} : { employeeId: userId },
+      where: {
+        ...(canReadAll || canManageHr ? {} : { employeeId: userId }),
+        ...(canManageHr ? {} : { hrOnly: false }),
+      },
       select: {
         id: true,
         title: true,

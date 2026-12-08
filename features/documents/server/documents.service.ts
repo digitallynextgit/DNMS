@@ -1,7 +1,7 @@
 import "server-only"
 
 import { db } from "@/server/db"
-import { hasPermission, isAdmin_ } from "@/lib/permissions"
+import { canManageHrDocuments, hasPermission } from "@/lib/permissions"
 import { uploadFile, getObjectKey, getSignedUrl, deleteFile } from "@/lib/storage"
 import { uploadDocumentSchema } from "@/features/documents/schemas/document.schema"
 import {
@@ -12,7 +12,6 @@ import {
 } from "@/lib/constants"
 import { createAuditLog } from "@/lib/audit"
 import type { DocumentCategory, Prisma } from "@prisma/client"
-import type { Session } from "next-auth"
 import type { DocumentScope } from "../types"
 import {
   requireSession,
@@ -37,17 +36,20 @@ function contentTypeOf(name: string): string {
   return "image/jpeg"
 }
 
-const companyJobDescriptions = {
+const companyJobDescription = {
   isCompanyDoc: true,
   employeeId: null,
   category: "JOB_DESCRIPTION",
 } as const satisfies Prisma.DocumentWhereInput
 
-/** Admin Documents are gated on who someone is, not on a scope (admin_ always passes). */
-export function canSeeAdminDocuments(session: Session): boolean {
-  if (isAdmin_(session)) return true
-  const roles = session.user.roles ?? []
-  return ADMIN_DOCUMENT_ROLES.some((r) => roles.includes(r))
+function isCompanyJobDescription(document: {
+  isCompanyDoc: boolean
+  employeeId: string | null
+  category: DocumentCategory
+}): boolean {
+  return document.isCompanyDoc &&
+    document.employeeId === null &&
+    document.category === companyJobDescription.category
 }
 
 export async function getCompanyDocuments(
@@ -64,7 +66,7 @@ export async function getCompanyDocuments(
 
     const where: Prisma.DocumentWhereInput =
       scope === "job-description"
-        ? companyJobDescriptions
+        ? companyJobDescription
         : {
             isCompanyDoc: true,
             adminOnly: scope === "admin",
@@ -101,9 +103,10 @@ export async function getCompanyDocuments(
 
 export async function uploadDocument(formData: FormData): Promise<ActionResult<unknown>> {
   return runAction(async () => {
-    // An Admin Document is uploaded by its readers (admins, HR); anything else needs the write scope.
     const adminOnly = formData.get("adminOnly") === "1"
-    const session = adminOnly
+    const isJobDescription =
+      formData.get("category") === companyJobDescription.category && !formData.get("employeeId")
+    const session = adminOnly || isJobDescription
       ? await requireAnyRole([...ADMIN_DOCUMENT_ROLES])
       : await requirePermission(PERMISSIONS.DOCUMENT_WRITE)
 
@@ -162,7 +165,7 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult<u
         uploadedById: session.user.id,
         isCompanyDoc,
         // Only a company-wide document can be admin-only; a locker document has its own rules.
-        adminOnly: adminOnly && isCompanyDoc,
+        adminOnly: (adminOnly || isJobDescription) && isCompanyDoc,
         docType: isEmployeeDoc ? (meta.docType ?? null) : null,
         expiresAt: meta.expiresAt ? new Date(meta.expiresAt) : null,
       },
@@ -201,16 +204,15 @@ export async function getDocumentUrl(
     const document = await db.document.findUnique({ where: { id } })
     if (!document) return fail("Document not found")
 
-    const isCompanyJobDescription =
-      document.isCompanyDoc && document.employeeId === null && document.category === "JOB_DESCRIPTION"
-    if (document.adminOnly && !isCompanyJobDescription) {
-      if (!canSeeAdminDocuments(session)) return fail("Forbidden")
+    const isJobDescription = isCompanyJobDescription(document)
+    if (document.adminOnly && !isJobDescription) {
+      if (!canManageHrDocuments(session.user.roles)) return fail("Forbidden")
     } else if (document.employeeId !== null) {
       // Only the owner or HR (employee:read); document:read is held by every employee.
       const canReadAny = hasPermission(session, PERMISSIONS.EMPLOYEE_READ)
       const isOwner = session.user.id === document.employeeId
       if (!canReadAny && !isOwner) return fail("Forbidden")
-    } else if (!isCompanyJobDescription && !hasPermission(session, PERMISSIONS.DOCUMENT_READ)) {
+    } else if (!isJobDescription && !hasPermission(session, PERMISSIONS.DOCUMENT_READ)) {
       // Company-wide document (no employee): the general document:read is fine.
       return fail("Forbidden")
     }
@@ -232,9 +234,8 @@ export async function deleteDocument(
 
     const document = await db.document.findUnique({ where: { id } })
     if (!document) return fail("Document not found")
-    // Whoever may see an Admin Document may remove it; anything else needs the delete scope.
-    const allowed = document.adminOnly
-      ? canSeeAdminDocuments(session)
+    const allowed = document.adminOnly || isCompanyJobDescription(document)
+      ? canManageHrDocuments(session.user.roles)
       : hasPermission(session, PERMISSIONS.DOCUMENT_DELETE)
     if (!allowed) return fail("Forbidden")
 

@@ -1,10 +1,14 @@
 // Pure session predicates, safe on client and server (no server-only imports).
 
-import { SYSTEM_ROLES } from "./constants"
+import { ADMIN_DOCUMENT_ROLES, SYSTEM_ROLES } from "./constants"
 import type { Session } from "next-auth"
 
 export function isAdmin_(session: Session): boolean {
   return session.user.roles.includes(SYSTEM_ROLES.ADMIN_)
+}
+
+export function canManageHrDocuments(roles: readonly string[]): boolean {
+  return roles.includes(SYSTEM_ROLES.ADMIN_) || ADMIN_DOCUMENT_ROLES.some((role) => roles.includes(role))
 }
 
 export function hasPermission(session: Session, scope: string): boolean {

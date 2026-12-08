@@ -1345,7 +1345,7 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
       POST: {
         upload: true,
         guard: "withErrorHandler",
-        doc: "Upload a document - a company-wide one (policy, template), or a personal one for an employee when employeeId is given. Needs document:write. Note: File upload - not possible through the AI connector. EMPLOYEE_DOCUMENT is HR Documents only (adminOnly=1, no employeeId) and each docType takes only its own formats, checked against the file's first bytes: AADHAAR, CERT_10TH, CERT_12TH and GRADUATION take PDF, JPG or PNG; SALARY_SLIP, RELIEVING_LETTER, OFFER_LETTER and BANK_STATEMENT take PDF only (422 otherwise).",
+        doc: "Upload a document - a company-wide one (policy, template), or a personal one for an employee when employeeId is given. Needs document:write. Note: File upload - not possible through the AI connector. Company job descriptions can only be uploaded by HR and admins. EMPLOYEE_DOCUMENT is HR Documents only (adminOnly=1, no employeeId) and each docType takes only its own formats, checked against the file's first bytes: AADHAAR, CERT_10TH, CERT_12TH and GRADUATION take PDF, JPG or PNG; SALARY_SLIP, RELIEVING_LETTER, OFFER_LETTER and BANK_STATEMENT take PDF only (422 otherwise).",
         body: "multipart form: file (required), title (required), description?, category? (IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER), docType? (required with EMPLOYEE_DOCUMENT), adminOnly? (1 = an HR Document), employeeId?, expiresAt?",
         keywords: [
           "upload document",
@@ -1409,13 +1409,13 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
         query: ["download"],
         file: true,
         guard: "withErrorHandler",
-        doc: "Get one employee document with a 1-hour download link. Same access as the list: own documents, or anyone's with employee:read. id = employee id, docId from GET /api/employees/[id]/documents. Note: Returns a file - use dnms_download.",
+        doc: "Get an employee profile document with a 1-hour download link. Employee Documents are visible to the owner, HR, admins, and users with employee:read. Private HR Documents are visible only to HR and admins. id = employee id, docId from GET /api/employees/[id]/documents. Note: Returns a file - use dnms_download.",
         queryHelp: "download: 1 to force the link to save the file with its original name",
         keywords: ["download employee document", "view ID proof", "get certificate"],
       },
       DELETE: {
         guard: "withErrorHandler",
-        doc: "Delete one document from an employee's personal file (ID proof, certificate, offer letter...). Needs document:delete. id = employee id, docId from GET /api/employees/[id]/documents. Note: Irreversible - the stored file is deleted too.",
+        doc: "Delete a document from an employee profile. Employee Documents require document:delete. Private HR Documents can only be deleted by HR or admins. id = employee id, docId from GET /api/employees/[id]/documents. Note: Irreversible - the stored file is deleted too.",
         keywords: ["delete employee document", "remove ID proof", "delete certificate"],
       },
     },
@@ -1425,8 +1425,10 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
     path: "/api/employees/[id]/documents",
     methods: {
       GET: {
+        query: ["scope"],
         guard: "withErrorHandler",
-        doc: "List the documents in one employee's personal file (title, category such as IDENTITY/ACADEMIC/EMPLOYMENT/TAX, file name, size, expiry). Your own always; anyone else's needs employee:read. id = employee id.",
+        doc: "List documents on an employee profile. The default list is visible to the employee, HR, admins, and users with employee:read. Private HR Documents are available only to HR and admins. id = employee id.",
+        queryHelp: "scope: hr lists only private HR Documents for this employee.",
         keywords: [
           "employee documents",
           "ID proof",
@@ -1438,7 +1440,7 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
       POST: {
         upload: true,
         guard: "withErrorHandler",
-        doc: "Upload a document to an employee's personal file (ID proof, certificate, etc.). Own file, or anyone's with document:write. Multipart form: file, title, category, expiresAt. Note: File upload - not possible through the AI connector.",
+        doc: "Upload a document to an employee profile. Employees can upload to their own file. HR, admins, and users with document:write can upload Employee Documents for other employees. Only HR and admins can upload private HR Documents. Multipart form: file, title, category, expiresAt, hrOnly (1 for a private HR Document). Note: File upload - not possible through the AI connector.",
         keywords: ["upload employee document", "add ID proof", "upload certificate"],
       },
     },

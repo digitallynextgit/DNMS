@@ -35,7 +35,7 @@ export const PEOPLE_COMPANY: DescriptionMap = {
   },
   "DELETE /api/employees/[id]/documents/[docId]": {
     summary:
-      "Delete one document from an employee's personal file (ID proof, certificate, offer letter...). Needs document:delete. id = employee id, docId from GET /api/employees/[id]/documents.",
+      "Delete a document from an employee profile. Employee Documents require document:delete. Private HR Documents can only be deleted by HR or admins. id = employee id, docId from GET /api/employees/[id]/documents.",
     keywords: ["delete employee document", "remove ID proof", "delete certificate"],
     notes: "Irreversible - the stored file is deleted too.",
   },
@@ -206,12 +206,13 @@ export const PEOPLE_COMPANY: DescriptionMap = {
   },
   "GET /api/employees/[id]/documents": {
     summary:
-      "List the documents in one employee's personal file (title, category such as IDENTITY/ACADEMIC/EMPLOYMENT/TAX, file name, size, expiry). Your own always; anyone else's needs employee:read. id = employee id.",
+      "List documents on an employee profile. The default list is visible to the employee, HR, admins, and users with employee:read. Private HR Documents are available only to HR and admins. id = employee id.",
+    query: "scope: hr lists only private HR Documents for this employee.",
     keywords: ["employee documents", "ID proof", "certificates", "my documents", "personal file"],
   },
   "GET /api/employees/[id]/documents/[docId]": {
     summary:
-      "Get one employee document with a 1-hour download link. Same access as the list: own documents, or anyone's with employee:read. id = employee id, docId from GET /api/employees/[id]/documents.",
+      "Get an employee profile document with a 1-hour download link. Employee Documents are visible to the owner, HR, admins, and users with employee:read. Private HR Documents are visible only to HR and admins. id = employee id, docId from GET /api/employees/[id]/documents.",
     query: "download: 1 to force the link to save the file with its original name",
     keywords: ["download employee document", "view ID proof", "get certificate"],
     notes: "Returns a file - use dnms_download.",
@@ -507,7 +508,7 @@ export const PEOPLE_COMPANY: DescriptionMap = {
   },
   "POST /api/employees/[id]/documents": {
     summary:
-      "Upload a document to an employee's personal file (ID proof, certificate, etc.). Own file, or anyone's with document:write. Multipart form: file, title, category, expiresAt.",
+      "Upload a document to an employee profile. Employees can upload to their own file. HR, admins, and users with document:write can upload Employee Documents for other employees. Only HR and admins can upload private HR Documents. Multipart form: file, title, category, expiresAt, hrOnly (1 for a private HR Document).",
     keywords: ["upload employee document", "add ID proof", "upload certificate"],
     notes: "File upload - not possible through the AI connector.",
   },

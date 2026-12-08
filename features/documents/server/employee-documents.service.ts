@@ -1,23 +1,32 @@
 import "server-only"
 
 import { db } from "@/server/db"
-import { hasPermission } from "@/lib/permissions"
+import { canAccessEmployee, canManageHrDocuments, hasPermission } from "@/lib/permissions"
 import { isB2Configured, uploadFile, getObjectKey, getSignedUrl, deleteFile } from "@/lib/storage"
-import { PERMISSIONS, ALLOWED_FILE_TYPES, MAX_FILE_SIZE } from "@/lib/constants"
+import { ADMIN_DOCUMENT_ROLES, PERMISSIONS, ALLOWED_FILE_TYPES, MAX_FILE_SIZE } from "@/lib/constants"
 import { createAuditLog } from "@/lib/audit"
 import type { DocumentCategory } from "@prisma/client"
-import { requireSession, getAuditMeta } from "@/server/action-guard"
+import { requireAnyRole, requireSession, getAuditMeta } from "@/server/action-guard"
 import { ok, fail, runAction, serialize, type ActionResult } from "@/server/action-result"
+import type { EmployeeDocumentScope } from "../types"
 
-export async function getEmployeeDocuments(employeeId: string): Promise<ActionResult<unknown>> {
+export async function getEmployeeDocuments(
+  employeeId: string,
+  scope: EmployeeDocumentScope = "employee",
+): Promise<ActionResult<unknown>> {
   return runAction(async () => {
-    const session = await requireSession()
-    // Others' documents need employee:read (HR), NOT document:read, which every employee holds.
-    const canReadAny = hasPermission(session, PERMISSIONS.EMPLOYEE_READ)
-    if (!canReadAny && session.user.id !== employeeId) return fail("Forbidden")
+    const hrOnly = scope === "hr"
+    if (hrOnly) {
+      await requireAnyRole([...ADMIN_DOCUMENT_ROLES])
+    } else {
+      const session = await requireSession()
+      if (!canManageHrDocuments(session.user.roles) && !canAccessEmployee(session, employeeId)) {
+        return fail("Forbidden")
+      }
+    }
 
     const documents = await db.employeeDocument.findMany({
-      where: { employeeId },
+      where: { employeeId, hrOnly },
       orderBy: { createdAt: "desc" },
     })
     return ok(serialize({ data: documents }))
@@ -30,8 +39,12 @@ export async function uploadEmployeeDocument(
 ): Promise<ActionResult<unknown>> {
   return runAction(async () => {
     const session = await requireSession()
-    const canWrite = hasPermission(session, PERMISSIONS.DOCUMENT_WRITE)
-    if (!canWrite && session.user.id !== employeeId) return fail("Forbidden")
+    const hrOnly = formData.get("hrOnly") === "1"
+    const canManageHr = canManageHrDocuments(session.user.roles)
+    const allowed = hrOnly
+      ? canManageHr
+      : canManageHr || hasPermission(session, PERMISSIONS.DOCUMENT_WRITE) || session.user.id === employeeId
+    if (!allowed) return fail("Forbidden", undefined, 403)
 
     if (!(await isB2Configured()))
       return fail("Backblaze B2 storage is not configured. Set it in Admin → Integrations.")
@@ -69,6 +82,7 @@ export async function uploadEmployeeDocument(
         employeeId,
         title,
         category,
+        hrOnly,
         fileName: file.name,
         fileSize: file.size,
         mimeType: file.type,
@@ -76,6 +90,11 @@ export async function uploadEmployeeDocument(
         uploadedById: session.user.id,
         expiresAt: expiresAtRaw ? new Date(expiresAtRaw) : null,
       },
+    }).catch(async (error: unknown) => {
+      await deleteFile(objectKey).catch(() => {
+        console.error("[employee-document] Unable to remove file after a failed upload")
+      })
+      throw error
     })
 
     const meta = await getAuditMeta()
@@ -84,7 +103,9 @@ export async function uploadEmployeeDocument(
       module: "document",
       entityType: "EmployeeDocument",
       entityId: document.id,
-      changes: { employeeId, title, category, fileName: file.name, fileSize: file.size },
+      changes: hrOnly
+        ? { employeeId, hrOnly }
+        : { employeeId, title, category, fileName: file.name, fileSize: file.size },
       ...meta,
     })
 
@@ -99,10 +120,13 @@ export async function getEmployeeDocumentUrl(
 ): Promise<ActionResult<unknown>> {
   return runAction(async () => {
     const session = await requireSession()
-    const canReadAny = hasPermission(session, PERMISSIONS.EMPLOYEE_READ)
-    if (!canReadAny && session.user.id !== employeeId) return fail("Forbidden")
-
-    const document = await db.employeeDocument.findFirst({ where: { id: docId, employeeId } })
+    const canManageHr = canManageHrDocuments(session.user.roles)
+    if (!canManageHr && !canAccessEmployee(session, employeeId)) {
+      return fail("Forbidden", undefined, 403)
+    }
+    const document = await db.employeeDocument.findFirst({
+      where: { id: docId, employeeId, ...(canManageHr ? {} : { hrOnly: false }) },
+    })
     if (!document) return fail("Document not found")
 
     // Files are private; return a short-lived presigned URL (forced download if requested).
@@ -121,10 +145,15 @@ export async function deleteEmployeeDocument(
 ): Promise<ActionResult<{ data: { id: string } }>> {
   return runAction(async () => {
     const session = await requireSession()
-    if (!hasPermission(session, PERMISSIONS.DOCUMENT_DELETE)) return fail("Forbidden")
+    const canManageHr = canManageHrDocuments(session.user.roles)
+    const canDelete = hasPermission(session, PERMISSIONS.DOCUMENT_DELETE)
+    if (!canManageHr && !canDelete) return fail("Forbidden", undefined, 403)
 
-    const document = await db.employeeDocument.findFirst({ where: { id: docId, employeeId } })
+    const document = await db.employeeDocument.findFirst({
+      where: { id: docId, employeeId, ...(canManageHr ? {} : { hrOnly: false }) },
+    })
     if (!document) return fail("Document not found")
+    if (!document.hrOnly && !canDelete) return fail("Forbidden", undefined, 403)
 
     // Best-effort storage delete; never block the DB cleanup if it fails.
     if (await isB2Configured()) {
@@ -140,7 +169,9 @@ export async function deleteEmployeeDocument(
       module: "document",
       entityType: "EmployeeDocument",
       entityId: docId,
-      changes: { employeeId, title: document.title, fileName: document.fileName },
+      changes: document.hrOnly
+        ? { employeeId, hrOnly: true }
+        : { employeeId, title: document.title, fileName: document.fileName },
       ...meta,
     })
     return ok({ data: { id: docId } })

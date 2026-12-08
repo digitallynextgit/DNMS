@@ -424,8 +424,8 @@ export const DOCUMENT_CATEGORY_LABELS: Record<string, string> = {
   OTHER: "Other",
 }
 
-/** Categories only Admin Documents files; other upload screens leave them out of their picker. */
-export const ADMIN_ONLY_DOCUMENT_CATEGORIES: readonly string[] = ["EMPLOYEE_DOCUMENT"]
+/** Categories with dedicated upload screens. */
+export const ADMIN_ONLY_DOCUMENT_CATEGORIES: readonly string[] = ["EMPLOYEE_DOCUMENT", "JOB_DESCRIPTION"]
 
 export const ALLOWED_FILE_TYPES = [
   "application/pdf",

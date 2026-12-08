@@ -432,7 +432,7 @@ export const HR_OPS_CONTENT: DescriptionMap = {
     body: "multipart form: file (required), title (required), description?, category? (IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER), docType? (required with EMPLOYEE_DOCUMENT), adminOnly? (1 = an HR Document), employeeId?, expiresAt?",
     keywords: ["upload document", "add policy", "upload company file", "upload employee document"],
     notes:
-      "File upload - not possible through the AI connector. EMPLOYEE_DOCUMENT is HR Documents only (adminOnly=1, no employeeId) and each docType takes only its own formats, checked against the file's first bytes: AADHAAR, CERT_10TH, CERT_12TH and GRADUATION take PDF, JPG or PNG; SALARY_SLIP, RELIEVING_LETTER, OFFER_LETTER and BANK_STATEMENT take PDF only (422 otherwise).",
+      "File upload - not possible through the AI connector. Company job descriptions can only be uploaded by HR and admins. EMPLOYEE_DOCUMENT is HR Documents only (adminOnly=1, no employeeId) and each docType takes only its own formats, checked against the file's first bytes: AADHAAR, CERT_10TH, CERT_12TH and GRADUATION take PDF, JPG or PNG; SALARY_SLIP, RELIEVING_LETTER, OFFER_LETTER and BANK_STATEMENT take PDF only (422 otherwise).",
   },
   "POST /api/hr-checklists": {
     summary:

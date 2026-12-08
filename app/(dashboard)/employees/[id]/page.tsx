@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useState } from "react"
+import { use } from "react"
 import {
   Mail,
   Phone,
@@ -12,7 +12,6 @@ import {
   History,
   CalendarDays,
   Wallet,
-  Upload,
   Pencil,
   CalendarCheck,
   ClipboardCheck,
@@ -25,10 +24,9 @@ import { EmployeeSalaryTab } from "@/features/employees"
 import { EmployeeTaskAccess } from "@/features/employees"
 // Direct import, not the projects barrel, which would pull every project component into this bundle.
 import { EmployeeWorkView } from "@/features/projects/components/employee-work"
-import { DocumentList } from "@/features/documents"
+import { ProfileDocuments } from "@/features/documents"
 import { JoineeScorecard, WeeklyReview } from "@/features/joinee-scorecard"
 import { QuizScorecard } from "@/features/quiz-scorecard"
-import { DocumentUploadDialog } from "@/features/documents"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -52,6 +50,7 @@ import { useEmployee } from "@/features/employees"
 import { usePermissions } from "@/features/admin/hooks/use-permissions"
 import { getProbationStatus } from "@/features/employees"
 import { formatDate } from "@/lib/utils"
+import { canManageHrDocuments } from "@/lib/permissions"
 import {
   EMPLOYEE_STATUS_COLORS,
   EMPLOYEE_STATUS_LABELS,
@@ -102,8 +101,7 @@ function ProfileSkeleton() {
 export default function EmployeeProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const { data, isLoading, error } = useEmployee(id)
-  const { can, userId } = usePermissions()
-  const [uploadOpen, setUploadOpen] = useState(false)
+  const { can, userId, roles } = usePermissions()
 
   if (isLoading) return <ProfileSkeleton />
 
@@ -122,6 +120,7 @@ export default function EmployeeProfilePage({ params }: { params: Promise<{ id: 
   const probation = getProbationStatus(emp)
   const canUploadDocs = can(PERMISSIONS.DOCUMENT_WRITE)
   const canDeleteDocs = can(PERMISSIONS.DOCUMENT_DELETE)
+  const canManageHr = canManageHrDocuments(roles)
   const canEdit = can(PERMISSIONS.EMPLOYEE_WRITE)
   const canSeeScorecard = can(PERMISSIONS.ONBOARDING_READ) || can(PERMISSIONS.ONBOARDING_WRITE)
   // HR, and the reporting manager who fills it in.
@@ -240,7 +239,11 @@ export default function EmployeeProfilePage({ params }: { params: Promise<{ id: 
             { value: "info", label: "Info", icon: Users },
             // Their services, calendars and projects; the API limits it to HR/admin and their managers.
             { value: "work", label: "Work", icon: ClipboardList },
-            { value: "documents", label: "Documents", icon: FileText },
+            {
+              value: "documents",
+              label: canManageHr ? "Documents" : "Employee Documents",
+              icon: FileText,
+            },
             { value: "leave", label: "Leave", icon: CalendarDays },
             { value: "salary", label: "Salary", icon: Wallet },
             { value: "roles", label: "Roles", icon: ShieldCheck },
@@ -379,34 +382,11 @@ export default function EmployeeProfilePage({ params }: { params: Promise<{ id: 
         </TabsContent>
 
         <TabsContent value="documents">
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <FileText className="h-4 w-4" />
-                  Documents
-                </CardTitle>
-                {canUploadDocs && (
-                  <Button variant="outline" onClick={() => setUploadOpen(true)}>
-                    <Upload className="mr-2 h-3.5 w-3.5" />
-                    Upload
-                  </Button>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent>
-              <DocumentList
-                employeeId={emp.id}
-                canUpload={canUploadDocs}
-                canDelete={canDeleteDocs}
-                onUploadClick={() => setUploadOpen(true)}
-              />
-            </CardContent>
-          </Card>
-          <DocumentUploadDialog
-            open={uploadOpen}
-            onOpenChange={setUploadOpen}
+          <ProfileDocuments
             employeeId={emp.id}
+            canUpload={canUploadDocs}
+            canDelete={canDeleteDocs}
+            canManageHr={canManageHr}
           />
         </TabsContent>
 

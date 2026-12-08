@@ -19,7 +19,6 @@ import {
   Bell,
   Send,
   CheckCircle2,
-  Upload,
   Pencil,
   Trash2,
   CalendarCheck,
@@ -42,8 +41,7 @@ import { ProfileSelfActions } from "@/features/employees"
 import { PairPhoneClient, SignedInDevices } from "@/features/auth"
 import { ResignationNotice } from "@/features/resignations"
 import { TaskReminderSettings, TelegramLinkCard } from "@/features/notifications"
-import { DocumentList } from "@/features/documents"
-import { DocumentUploadDialog } from "@/features/documents"
+import { ProfileDocuments } from "@/features/documents"
 import { useSession } from "next-auth/react"
 import {
   JoineeScorecard,
@@ -53,6 +51,7 @@ import {
 } from "@/features/joinee-scorecard"
 import { useEmployee } from "@/features/employees"
 import { formatDate } from "@/lib/utils"
+import { canManageHrDocuments } from "@/lib/permissions"
 import { getProbationStatus } from "@/features/employees"
 import {
   EMPLOYEE_STATUS_COLORS,
@@ -108,8 +107,6 @@ export default function ProfilePage() {
   const [editingGmail, setEditingGmail] = useState(false)
   const [gmailConfirm, setGmailConfirm] = useState<"change" | "delete" | null>(null)
 
-  const [docUploadOpen, setDocUploadOpen] = useState(false)
-
   const pwMut = useMutation({
     mutationFn: () =>
       changePassword({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword }),
@@ -163,6 +160,7 @@ export default function ProfilePage() {
   }
 
   const emp = data.data
+  const canManageHr = canManageHrDocuments(session?.user.roles ?? [])
   const hasGmail = Boolean((emp as { hasGmailAppPassword?: boolean }).hasGmailAppPassword)
   const fullName = `${emp.firstName} ${emp.lastName}`
   // Probation end: the explicit probationEndDate if HR set one, else joining + probationMonths.
@@ -267,7 +265,11 @@ export default function ProfilePage() {
         <TabsBar
           items={[
             { value: "info", label: "Info", icon: Users },
-            { value: "documents", label: "Documents", icon: FileText },
+            {
+              value: "documents",
+              label: canManageHr ? "Documents" : "Employee Documents",
+              icon: FileText,
+            },
             { value: "roles", label: "Roles", icon: ShieldCheck },
             { value: "security", label: "Security", icon: Shield },
             { value: "notifications", label: "Notifications", icon: Bell },
@@ -382,33 +384,12 @@ export default function ProfilePage() {
         </TabsContent>
 
         <TabsContent value="documents">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <FileText className="h-4 w-4" />
-                  My Documents
-                </CardTitle>
-                <Button onClick={() => setDocUploadOpen(true)}>
-                  <Upload className="mr-1.5 h-3.5 w-3.5" />
-                  Upload Document
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <DocumentList
-                employeeId={emp.id}
-                canUpload
-                canDelete={false}
-                onUploadClick={() => setDocUploadOpen(true)}
-              />
-            </CardContent>
-          </Card>
-
-          <DocumentUploadDialog
-            open={docUploadOpen}
-            onOpenChange={setDocUploadOpen}
+          <ProfileDocuments
             employeeId={emp.id}
+            canUpload
+            canDelete={false}
+            canManageHr={canManageHr}
+            isOwnProfile
           />
         </TabsContent>
 

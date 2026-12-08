@@ -30,6 +30,8 @@ interface DocumentUploadDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   employeeId?: string
+  /** Private HR file on the selected employee's profile. */
+  hrOnly?: boolean
   /** An Admin Document: seen by admins and HR only. */
   adminOnly?: boolean
   /** Only these categories are offered (default: every category except the admin-only ones). */
@@ -48,6 +50,7 @@ export function DocumentUploadDialog({
   open,
   onOpenChange,
   employeeId,
+  hrOnly,
   adminOnly,
   categories,
   defaultCategory = "OTHER",
@@ -89,8 +92,12 @@ export function DocumentUploadDialog({
     formData.append("title", title.trim() || file.name)
     formData.append("category", category)
     if (description.trim()) formData.append("description", description.trim())
-    if (employeeId) formData.append("employeeId", employeeId)
-    else if (adminOnly) formData.append("adminOnly", "1")
+    if (employeeId) {
+      formData.append("employeeId", employeeId)
+      if (hrOnly) formData.append("hrOnly", "1")
+    } else if (adminOnly) {
+      formData.append("adminOnly", "1")
+    }
 
     uploadMutation.mutate(formData, {
       onSuccess: () => {
@@ -122,8 +129,8 @@ export function DocumentUploadDialog({
     <FormDialog
       open={open}
       onOpenChange={handleClose}
-      title={adminOnly ? "Upload HR Document" : "Upload Document"}
-      description={adminOnly ? "Only admins and HR will see this document." : undefined}
+      title={adminOnly || hrOnly ? "Upload HR Document" : "Upload Document"}
+      description={adminOnly || hrOnly ? "Only admins and HR will see this document." : undefined}
       isPending={isSubmitting}
       submitDisabled={!ready}
       submitLabel={isSubmitting ? "Uploading..." : "Upload"}
@@ -174,21 +181,23 @@ export function DocumentUploadDialog({
         />
       </div>
 
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="doc-description">
-          Description <span className="text-muted-foreground text-xs">(optional)</span>
-        </Label>
-        <Textarea
-          id="doc-description"
-          placeholder="Brief description of this document..."
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          disabled={isSubmitting}
-          maxLength={500}
-          rows={3}
-          className="resize-none"
-        />
-      </div>
+      {!hrOnly && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="doc-description">
+            Description <span className="text-muted-foreground text-xs">(optional)</span>
+          </Label>
+          <Textarea
+            id="doc-description"
+            placeholder="Brief description of this document..."
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            disabled={isSubmitting}
+            maxLength={500}
+            rows={3}
+            className="resize-none"
+          />
+        </div>
+      )}
     </FormDialog>
   )
 }

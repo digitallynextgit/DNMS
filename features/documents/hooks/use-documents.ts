@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import { apiFetch } from "@/lib/api-fetch"
 import { mutationWithToast } from "@/lib/query/mutation-with-toast"
 import { EMPLOYEE_DOCUMENT_CATEGORY } from "../lib/employee-document-types"
-import type { DocumentScope } from "../types"
+import type { DocumentScope, EmployeeDocumentScope } from "../types"
 
 export interface DocumentRecord {
   id: string
@@ -54,13 +54,14 @@ export const documentKeys = {
   url: (id: string) => ["documents", "url", id] as const,
 }
 
-export function useEmployeeDocuments(employeeId: string) {
+export function useEmployeeDocuments(employeeId: string, scope: EmployeeDocumentScope = "employee") {
+  const key = documentKeys.employee(employeeId)
   return useQuery<DocumentRecord[]>({
-    queryKey: documentKeys.employee(employeeId),
+    queryKey: scope === "hr" ? [...key, scope] : key,
     queryFn: async () =>
       (
         await apiFetch<{ data: { data: DocumentRecord[] } }>(
-          `/api/employees/${employeeId}/documents`,
+          `/api/employees/${employeeId}/documents${scope === "hr" ? "?scope=hr" : ""}`,
         )
       ).data.data,
     enabled: Boolean(employeeId),

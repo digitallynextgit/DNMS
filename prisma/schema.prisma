@@ -788,6 +788,8 @@ model EmployeeDocument {
   employeeId   String           @map("employee_id")
   title        String           @map("title")
   category     DocumentCategory @default(OTHER) @map("category")
+  /// These files are managed in the private HR Documents tab on the employee's profile.
+  hrOnly       Boolean          @default(false) @map("hr_only")
   fileName     String           @map("file_name")
   fileSize     Int              @map("file_size")
   mimeType     String           @map("mime_type")
