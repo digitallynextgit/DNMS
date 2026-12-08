@@ -2,7 +2,6 @@ import {
   LayoutDashboard,
   Users,
   FileText,
-  FileLock2,
   Bell,
   Shield,
   ScrollText,
@@ -39,7 +38,7 @@ import {
   Calculator,
 } from "lucide-react"
 
-import { ADMIN_DOCUMENT_ROLES, PERMISSIONS, VOTE_MANAGER_ROLES } from "@/lib/constants"
+import { PERMISSIONS, VOTE_MANAGER_ROLES } from "@/lib/constants"
 
 // The one nav list, shared by the desktop sidebar and the mobile tab bar / More menu.
 
@@ -103,6 +102,7 @@ export const COMPANY_ITEMS: NavItem[] = [
   // Ungated: every employee votes; admins see results only (the page says so).
   { label: "Votes", href: "/votes", icon: Vote },
   { label: "Documents", href: "/documents", icon: FileText },
+  { label: "Job Description", href: "/job-description", icon: Briefcase },
   { label: "Organisation Chart", href: "/employees/org-chart", icon: Network },
   // A single tool can still be limited by permission.
   { label: "Tools", href: "/tools", icon: Wrench },
@@ -158,14 +158,6 @@ export const HRMS_ITEMS: NavItem[] = [
       { label: "Designations", href: "/employees/designations" },
       { label: "Job Roles", href: "/employees/job-roles" },
     ],
-  },
-  // Admins and the HR team only; the server refuses everyone else too. (The URL keeps its
-  // old name, /admin-documents.)
-  {
-    label: "HR Documents",
-    href: "/admin-documents",
-    icon: FileLock2,
-    roles: ADMIN_DOCUMENT_ROLES,
   },
   {
     label: "Onboarding",

@@ -11,8 +11,8 @@ import {
   useCompanyDocuments,
   useDeleteDocument,
   useDeleteEmployeeDocument,
-  type DocumentScope,
 } from "@/features/documents/hooks/use-documents"
+import type { DocumentScope } from "../types"
 
 interface DocumentListProps {
   employeeId?: string
@@ -24,7 +24,7 @@ interface DocumentListProps {
   /** Current page for the company-document list (server-side pagination). */
   page?: number
   onPageChange?: (page: number) => void
-  /** "admin" lists the Admin Documents (admins and HR only) instead of the company ones. */
+  /** Selects the company, HR, or job description list. */
   scope?: DocumentScope
   /** Employee Documents tab: only this kind (AADHAAR, SALARY_SLIP...). */
   docType?: string
@@ -127,11 +127,13 @@ function CompanyDocumentListInner({
     return (
       <EmptyState
         icon={FolderOpen}
-        title="No documents uploaded yet"
+        title={scope === "job-description" ? "No job descriptions yet" : "No documents uploaded yet"}
         description={
           scope === "admin"
             ? "Upload documents that only admins and HR should see."
-            : "Upload company policies, templates, and compliance documents."
+            : scope === "company"
+              ? "Upload company policies, templates, and compliance documents."
+              : undefined
         }
         action={
           canUpload && onUploadClick

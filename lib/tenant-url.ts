@@ -23,6 +23,7 @@ export const TENANT_SCOPED_SEGMENTS: ReadonlySet<string> = new Set([
   "calendar",
   "holidays",
   "help",
+  "job-description",
   "leave",
   "more",
   "notifications",

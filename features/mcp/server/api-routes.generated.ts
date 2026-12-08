@@ -1306,7 +1306,7 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
         query: ["download"],
         file: true,
         guard: "withErrorHandler",
-        doc: "Get a 15-minute download link for one document plus its details. Company documents: anyone with document:read. Personal documents: the owner or HR (employee:read). Ids from GET /api/documents or /api/employees/[id]/documents. Note: Returns a file link - use dnms_download.",
+        doc: "Get a 15-minute download link for a document. Company job descriptions are available to all staff. Other company documents require document:read, or an admin or HR role for restricted documents. Personal documents are for the owner or HR (employee:read). Ids from GET /api/documents or /api/employees/[id]/documents. Note: Returns a file link - use dnms_download.",
         queryHelp: "download: 1 to make the link download with the original file name.",
         keywords: ["download document", "open document", "view policy", "document link"],
       },
@@ -1329,9 +1329,9 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
       GET: {
         query: ["category", "scope", "page", "limit", "docType"],
         guard: "withErrorHandler",
-        doc: "List company-wide documents (policies, templates, handbooks) - not employees' personal documents (those are under /api/employees/[id]/documents). Needs document:read, which every employee has.",
+        doc: "List company documents such as policies, templates, and job descriptions. The default list requires document:read. Personal documents are under /api/employees/[id]/documents.",
         queryHelp:
-          "category: IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER; scope: admin (the HR Documents, for admins and HR only; default lists the company documents); docType (with category=EMPLOYEE_DOCUMENT): AADHAAR|CERT_10TH|CERT_12TH|GRADUATION|SALARY_SLIP|RELIEVING_LETTER|OFFER_LETTER|BANK_STATEMENT; page; limit (default 10, max 100).",
+          "scope: admin (HR Documents, admins and HR only) or job-description (company job descriptions, available to all staff); category: IDENTITY|ACADEMIC|PROFESSIONAL|EMPLOYMENT|TAX|COMPANY_POLICY|TEMPLATE|JOB_DESCRIPTION|EMPLOYEE_DOCUMENT|OTHER; docType (with category=EMPLOYEE_DOCUMENT): AADHAAR|CERT_10TH|CERT_12TH|GRADUATION|SALARY_SLIP|RELIEVING_LETTER|OFFER_LETTER|BANK_STATEMENT; page; limit (default 10, max 100).",
         keywords: [
           "company documents",
           "policies",
@@ -1339,6 +1339,7 @@ export const API_ROUTES: readonly ApiRouteEntry[] = [
           "templates",
           "handbook",
           "admin documents",
+          "job descriptions",
         ],
       },
       POST: {

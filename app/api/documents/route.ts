@@ -5,8 +5,9 @@ import { getCompanyDocuments, uploadDocument } from "@/features/documents/server
 export const GET = withErrorHandler(async (req: NextRequest) => {
   const sp = req.nextUrl.searchParams
   const category = sp.get("category") ?? undefined
-  // scope=admin: the Admin Documents (admins and HR only); default: the company list.
-  const scope = sp.get("scope") === "admin" ? "admin" : "company"
+  const requestedScope = sp.get("scope")
+  const scope =
+    requestedScope === "admin" || requestedScope === "job-description" ? requestedScope : "company"
 
   const filters: { page?: number; limit?: number; docType?: string } = {}
   if (sp.has("page")) filters.page = Number(sp.get("page"))

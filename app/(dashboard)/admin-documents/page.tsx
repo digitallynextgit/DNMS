@@ -79,7 +79,7 @@ export default function AdminDocumentsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="HR Documents"
-        description="Seen by admins and HR only. Nobody else can see, open or download these."
+        description="Manage HR documents. Company job descriptions are visible to all employees."
         actions={
           <Button onClick={openUpload}>
             <Upload className="mr-2 h-4 w-4" />

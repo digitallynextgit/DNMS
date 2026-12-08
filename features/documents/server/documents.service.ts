@@ -11,8 +11,9 @@ import {
   MAX_FILE_SIZE,
 } from "@/lib/constants"
 import { createAuditLog } from "@/lib/audit"
-import type { DocumentCategory } from "@prisma/client"
+import type { DocumentCategory, Prisma } from "@prisma/client"
 import type { Session } from "next-auth"
+import type { DocumentScope } from "../types"
 import {
   requireSession,
   requirePermission,
@@ -36,8 +37,11 @@ function contentTypeOf(name: string): string {
   return "image/jpeg"
 }
 
-/** "company": what every employee may read. "admin": Admin Documents, for admins and HR only. */
-export type DocumentScope = "company" | "admin"
+const companyJobDescriptions = {
+  isCompanyDoc: true,
+  employeeId: null,
+  category: "JOB_DESCRIPTION",
+} as const satisfies Prisma.DocumentWhereInput
 
 /** Admin Documents are gated on who someone is, not on a scope (admin_ always passes). */
 export function canSeeAdminDocuments(session: Session): boolean {
@@ -53,17 +57,21 @@ export async function getCompanyDocuments(
 ): Promise<ActionResult<unknown>> {
   return runAction(async () => {
     if (scope === "admin") await requireAnyRole([...ADMIN_DOCUMENT_ROLES])
+    else if (scope === "job-description") await requireSession()
     else await requirePermission(PERMISSIONS.DOCUMENT_READ)
 
     const { page, limit, skip, take } = resolvePagination(filters, 10)
 
-    // The two lists never mix: an Admin Document is not in the company list, and vice versa.
-    const where: Record<string, unknown> = { isCompanyDoc: true, adminOnly: scope === "admin" }
-    if (category) where.category = category
-    // One kind of employee document (Aadhaar, salary slip...) within the Employee Documents tab.
-    if (category === EMPLOYEE_DOCUMENT_CATEGORY && isEmployeeDocType(filters.docType)) {
-      where.docType = filters.docType
-    }
+    const where: Prisma.DocumentWhereInput =
+      scope === "job-description"
+        ? companyJobDescriptions
+        : {
+            isCompanyDoc: true,
+            adminOnly: scope === "admin",
+            ...(category && { category: category as DocumentCategory }),
+            ...(category === EMPLOYEE_DOCUMENT_CATEGORY &&
+              isEmployeeDocType(filters.docType) && { docType: filters.docType }),
+          }
 
     const [documents, total] = await Promise.all([
       db.document.findMany({ where, orderBy: { createdAt: "desc" }, skip, take }),
@@ -193,14 +201,16 @@ export async function getDocumentUrl(
     const document = await db.document.findUnique({ where: { id } })
     if (!document) return fail("Document not found")
 
-    if (document.adminOnly) {
+    const isCompanyJobDescription =
+      document.isCompanyDoc && document.employeeId === null && document.category === "JOB_DESCRIPTION"
+    if (document.adminOnly && !isCompanyJobDescription) {
       if (!canSeeAdminDocuments(session)) return fail("Forbidden")
     } else if (document.employeeId !== null) {
       // Only the owner or HR (employee:read); document:read is held by every employee.
       const canReadAny = hasPermission(session, PERMISSIONS.EMPLOYEE_READ)
       const isOwner = session.user.id === document.employeeId
       if (!canReadAny && !isOwner) return fail("Forbidden")
-    } else if (!hasPermission(session, PERMISSIONS.DOCUMENT_READ)) {
+    } else if (!isCompanyJobDescription && !hasPermission(session, PERMISSIONS.DOCUMENT_READ)) {
       // Company-wide document (no employee): the general document:read is fine.
       return fail("Forbidden")
     }

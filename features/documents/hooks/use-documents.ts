@@ -5,9 +5,7 @@ import { toast } from "sonner"
 import { apiFetch } from "@/lib/api-fetch"
 import { mutationWithToast } from "@/lib/query/mutation-with-toast"
 import { EMPLOYEE_DOCUMENT_CATEGORY } from "../lib/employee-document-types"
-
-/** "company": the list every employee sees. "admin": Admin Documents (admins and HR only). */
-export type DocumentScope = "company" | "admin"
+import type { DocumentScope } from "../types"
 
 export interface DocumentRecord {
   id: string
@@ -82,7 +80,7 @@ export function useCompanyDocuments(
       const params = new URLSearchParams()
       if (category) params.set("category", category)
       if (docType) params.set("docType", docType)
-      if (scope === "admin") params.set("scope", "admin")
+      if (scope !== "company") params.set("scope", scope)
       params.set("page", String(page))
       params.set("limit", String(limit))
       return (await apiFetch<{ data: CompanyDocumentsResult }>(`/api/documents?${params}`)).data
