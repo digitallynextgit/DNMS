@@ -15,9 +15,9 @@ export interface VoiceAgentSettings {
   enabled: boolean
   agentName: string | null
   brandName: string | null
-  /** "sarvam" or "elevenlabs". */
+  /** "sarvam", "elevenlabs" or "cartesia". */
   ttsProvider: string
-  /** A Sarvam voice name, or an ElevenLabs voice id. */
+  /** A Sarvam voice name, or an ElevenLabs or Cartesia voice id. */
   voice: string
   language: string
   discloseAi: boolean
@@ -108,7 +108,7 @@ export interface VoiceServiceStatus {
   error: string | null
 }
 
-/** A voice the agent can speak with (ElevenLabs: the account's voices). */
+/** A voice the agent can speak with (ElevenLabs or Cartesia: from their accounts). */
 export interface ProviderVoice {
   id: string
   name: string

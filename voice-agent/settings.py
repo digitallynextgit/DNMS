@@ -74,6 +74,10 @@ class Settings:
     """How fast the Sarvam voice speaks: 1.0 = bulbul's own pace (a little slow on calls), 0.5-2.0."""
     sarvam_temperature: float = 0.8
     """How lively the Sarvam voice is, 0.01-1.0. bulbul's own 0.6 sounded flat on calls."""
+    cartesia_api_key: str | None = None
+    """Optional third voice provider, being tried out (DNMS picks it per project or script)."""
+    cartesia_model: str = "sonic-3.6"
+    """Cartesia's voice model. It streams a reply in pieces but keeps the tone across them."""
 
     @property
     def plivo_ready(self) -> bool:
@@ -125,4 +129,6 @@ def load_settings() -> Settings:
         data_dir=Path(_get("DATA_DIR") or AGENT_DIR / "data"),
         sarvam_pace=_float("SARVAM_PACE", 1.3, 0.5, 2.0),
         sarvam_temperature=_float("SARVAM_TEMPERATURE", 0.8, 0.01, 1.0),
+        cartesia_api_key=_get("CARTESIA_API_KEY"),
+        cartesia_model=_get("CARTESIA_MODEL", "sonic-3.6") or "sonic-3.6",
     )

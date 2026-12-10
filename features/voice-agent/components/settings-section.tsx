@@ -24,6 +24,7 @@ import {
   DAYS,
   LANGUAGES,
   formatPhone,
+  isTtsProvider,
   normalisePhone,
   voiceFitsProvider,
 } from "../lib/voice-options"
@@ -94,7 +95,7 @@ export function SettingsSection({
     const { testNumbersText: _t, ...rest } = draft
     save.mutate({
       ...rest,
-      ttsProvider: rest.ttsProvider === "elevenlabs" ? "elevenlabs" : "sarvam",
+      ttsProvider: isTtsProvider(rest.ttsProvider) ? rest.ttsProvider : "sarvam",
       agentName: rest.agentName?.trim() || null,
       brandName: rest.brandName?.trim() || null,
       testNumbers: testLines,
@@ -143,7 +144,7 @@ export function SettingsSection({
           </Field>
           <Field
             label="Voice provider"
-            hint="Who speaks. Listening is always Sarvam. ElevenLabs sounds more human."
+            hint="Who speaks. Listening is always Sarvam. ElevenLabs sounds more human; Cartesia is being tried out."
           >
             <ProviderSelect
               value={draft.ttsProvider}
@@ -152,7 +153,7 @@ export function SettingsSection({
                 setDraft((d) => ({
                   ...d,
                   ttsProvider: p,
-                  // A Sarvam name isn't an ElevenLabs id (and back): pick again for the new one.
+                  // A Sarvam name isn't an ElevenLabs or Cartesia id: pick again for the new one.
                   voice: p === "sarvam" ? "priya" : "",
                 }))
               }

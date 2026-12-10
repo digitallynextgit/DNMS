@@ -106,7 +106,7 @@ export interface DialRequest {
   name: string
   mode: "test" | "real"
   language: string
-  /** Who speaks: "sarvam" or "elevenlabs"; `voice` is that provider's voice. */
+  /** Who speaks: "sarvam", "elevenlabs" or "cartesia"; `voice` is that provider's voice. */
   ttsProvider: string
   voice: string
   instruction: string
@@ -120,7 +120,7 @@ export interface DialRequest {
 
 export type DialResult = { ok: true; ref: string | null } | { ok: false; error: string }
 
-/** The voices the service can speak with for a provider (ElevenLabs: this account's voices). */
+/** The voices the service can speak with for a provider (ElevenLabs or Cartesia). */
 export async function providerVoices(
   provider: string,
 ): Promise<{ voices: ProviderVoice[]; error: string | null }> {

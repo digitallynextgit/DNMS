@@ -45,8 +45,25 @@ export const DAYS = [
 export const TTS_PROVIDERS = [
   { value: "sarvam", label: "Sarvam (bulbul v3)" },
   { value: "elevenlabs", label: "ElevenLabs (v4 Turbo)" },
+  { value: "cartesia", label: "Cartesia (Sonic, testing)" },
 ] as const
 export type TtsProvider = (typeof TTS_PROVIDERS)[number]["value"]
+export const TTS_PROVIDER_VALUES = [
+  "sarvam",
+  "elevenlabs",
+  "cartesia",
+] as const satisfies readonly [TtsProvider, ...TtsProvider[]]
+
+/** Providers whose voices come from their own account (listed through the voice agent service),
+ * and the voice agent env var that holds each one's key. */
+export const KEYED_PROVIDERS: Record<string, string> = {
+  elevenlabs: "ELEVENLABS_API_KEY",
+  cartesia: "CARTESIA_API_KEY",
+}
+
+export function hasListedVoices(provider: string): boolean {
+  return Object.hasOwn(KEYED_PROVIDERS, provider)
+}
 
 export function isTtsProvider(v: unknown): v is TtsProvider {
   return typeof v === "string" && TTS_PROVIDERS.some((p) => p.value === v)
@@ -54,6 +71,11 @@ export function isTtsProvider(v: unknown): v is TtsProvider {
 
 export function providerLabel(v: string | null | undefined): string {
   return TTS_PROVIDERS.find((p) => p.value === v)?.label ?? v ?? ""
+}
+
+/** The provider's short name, e.g. "Cartesia". */
+export function providerName(v: string): string {
+  return providerLabel(v).replace(/\s*\(.*\)$/, "")
 }
 
 /** A Sarvam voice name. */
@@ -66,9 +88,19 @@ export function isElevenLabsVoiceId(v: unknown): v is string {
   return typeof v === "string" && /^[A-Za-z0-9_-]{8,60}$/.test(v)
 }
 
+/** Cartesia voice ids are UUIDs, e.g. "a0e99841-438c-4a64-b679-ae501e7d6091". */
+export function isCartesiaVoiceId(v: unknown): v is string {
+  return (
+    typeof v === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+  )
+}
+
 /** Whether `voice` is a voice the provider can speak with. */
 export function voiceFitsProvider(provider: string, voice: string): boolean {
-  return provider === "elevenlabs" ? isElevenLabsVoiceId(voice) : isVoice(voice)
+  if (provider === "elevenlabs") return isElevenLabsVoiceId(voice)
+  if (provider === "cartesia") return isCartesiaVoiceId(voice)
+  return isVoice(voice)
 }
 
 /**

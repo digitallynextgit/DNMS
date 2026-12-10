@@ -29,6 +29,7 @@ import {
   providerLabel,
   voiceFitsProvider,
   type Purpose,
+  type TtsProvider,
 } from "../lib/voice-options"
 import type { VoiceAgentSettings, VoiceScript, VoiceServiceStatus } from "../types"
 import { ProviderSelect, VoiceName, VoicePicker } from "./voice-picker"
@@ -175,7 +176,7 @@ export function ScriptDialog({
               ...draft,
               name: draft.name.trim(),
               openingLine: draft.openingLine.trim() || null,
-              ttsProvider: (draft.ttsProvider || null) as "sarvam" | "elevenlabs" | null,
+              ttsProvider: (draft.ttsProvider || null) as TtsProvider | null,
               voice: draft.ttsProvider ? draft.voice : null,
             },
           },

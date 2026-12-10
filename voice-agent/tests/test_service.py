@@ -43,17 +43,43 @@ def settings(tmp_path, **overrides):
 class FakeServers:
     """Plivo and DNMS behind one httpx mock transport, recording every request."""
 
-    def __init__(self, plivo_status=202, anthropic_status=200, tunnel_up=True, eleven_status=200):
+    def __init__(
+        self,
+        plivo_status=202,
+        anthropic_status=200,
+        tunnel_up=True,
+        eleven_status=200,
+        cartesia_status=200,
+    ):
         self.plivo_status = plivo_status
         self.anthropic_status = anthropic_status
         self.tunnel_up = tunnel_up
         self.eleven_status = eleven_status
+        self.cartesia_status = cartesia_status
         self.requests: list[httpx.Request] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.host == "api.anthropic.com":
             return httpx.Response(self.anthropic_status, json={"data": []})
+        if request.url.host == "api.cartesia.ai":
+            own = request.url.params.get("is_owner") == "true"
+            voice = {
+                "id": "a0e99841-438c-4a64-b679-ae501e7d6091",
+                "name": "Riya",
+                "tagline": "Warm Hindi",
+                "language": "hi",
+                "gender": "feminine",
+                "is_owner": False,
+                "status": "active",
+                "accents": [{"accent": "standard-hindi", "locale": "hi-IN", "is_native": True}],
+                "preview_file_url": "https://c/p.wav",
+            }
+            archived = {**voice, "id": "old", "status": "archived"}
+            data = [] if own else [voice, archived]
+            return httpx.Response(
+                self.cartesia_status, json={"data": data, "has_more": False, "next_page": None}
+            )
         if request.url.host == "api.elevenlabs.io":
             return httpx.Response(
                 self.eleven_status,
@@ -258,6 +284,69 @@ async def test_voices_lists_the_accounts_elevenlabs_voices(tmp_path):
     ]
     none = CallService(settings(tmp_path, elevenlabs_api_key=None), FakeServers().client())
     assert "isn't set" in (await none.voices("elevenlabs"))["error"]
+
+
+async def test_a_cartesia_voice_needs_a_working_key(tmp_path):
+    cid = "a0e99841-438c-4a64-b679-ae501e7d6091"
+    no_key = CallService(settings(tmp_path, cartesia_api_key=None), FakeServers().client())
+    res = await no_key.start(body(ttsProvider="cartesia", voice=cid))
+    assert res["reason"] == "voice_provider_not_ready"
+    assert res["error"] == "CARTESIA_API_KEY isn't set on the voice agent"
+
+    rejected = CallService(
+        settings(tmp_path, cartesia_api_key="sk_car_x"), FakeServers(cartesia_status=401).client()
+    )
+    res = await rejected.start(body(ttsProvider="cartesia", voice=cid))
+    assert res["error"] == "Cartesia rejected CARTESIA_API_KEY (invalid or revoked)"
+
+    fakes = FakeServers()
+    ok = CallService(settings(tmp_path, cartesia_api_key="sk_car_x"), fakes.client())
+    res = await ok.start(body(ttsProvider="cartesia", voice=cid))
+    assert res["status"] == "dialing"
+    assert ok.registry.get(res["ref"]).request.tts_provider == "cartesia"
+    check = fakes.to("api.cartesia.ai")[0]
+    assert check.headers["authorization"] == "Bearer sk_car_x"
+    assert check.headers["cartesia-version"]
+    # A Sarvam call never depends on the Cartesia key.
+    assert (await no_key.start(body()))["status"] == "dialing"
+
+
+async def test_voices_lists_cartesias_hindi_voices(tmp_path):
+    svc = CallService(settings(tmp_path, cartesia_api_key="sk_car_x"), FakeServers().client())
+    data = await svc.voices("cartesia")
+    assert data["voices"] == [
+        {
+            "id": "a0e99841-438c-4a64-b679-ae501e7d6091",
+            "name": "Riya",
+            "category": "premade",
+            "gender": "female",
+            "accent": "Hindi",
+            "age": None,
+            "description": "Warm Hindi",
+            "previewUrl": "https://c/p.wav",
+        }
+    ]
+    none = CallService(settings(tmp_path, cartesia_api_key=None), FakeServers().client())
+    assert (await none.voices("cartesia"))["error"] == "CARTESIA_API_KEY isn't set"
+    down = CallService(
+        settings(tmp_path, cartesia_api_key="sk_car_x"), FakeServers(cartesia_status=500).client()
+    )
+    assert (await down.voices("cartesia"))["error"] == "Cartesia answered 500"
+
+
+def test_build_tts_speaks_cartesia_in_the_calls_language(tmp_path):
+    from pipecat.services.cartesia.tts import CartesiaTTSService
+    from pipecat.transcriptions.language import Language
+
+    from pipeline import WholeReplyAggregator, build_tts
+
+    s = settings(tmp_path, cartesia_api_key="sk_car_x")
+    tts = build_tts(s, "cartesia", "a0e99841-438c-4a64-b679-ae501e7d6091", Language.HI_IN)
+    assert isinstance(tts, CartesiaTTSService)
+    assert tts._settings.voice == "a0e99841-438c-4a64-b679-ae501e7d6091"
+    assert tts._settings.model == "sonic-3.6"
+    # Cartesia keeps its tone across a streamed reply, so it isn't held back like Sarvam.
+    assert not isinstance(tts._text_aggregator, WholeReplyAggregator)
 
 
 def test_elevenlabs_defaults_to_v4_turbo_natural_and_expressive(monkeypatch):

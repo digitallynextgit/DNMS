@@ -20,7 +20,7 @@ class CallRequest:
     """'test' or 'real' (for the log only: DNMS decides who may be called)."""
     language: str
     voice: str
-    """A Sarvam voice name, or an ElevenLabs voice id, depending on tts_provider."""
+    """A Sarvam voice name, or an ElevenLabs or Cartesia voice id, depending on tts_provider."""
     instruction: str
     """The agent's whole system instruction, built by DNMS from the project's script."""
     outcomes: tuple[str, ...]
@@ -30,7 +30,7 @@ class CallRequest:
     result_url: str | None
     result_token: str | None
     tts_provider: str = "sarvam"
-    """Who speaks the agent's words: 'sarvam' or 'elevenlabs'."""
+    """Who speaks the agent's words: 'sarvam', 'elevenlabs' or 'cartesia'."""
 
 
 @dataclass

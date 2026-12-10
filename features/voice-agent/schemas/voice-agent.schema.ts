@@ -5,6 +5,7 @@ import {
   isPurpose,
   isVoice,
   normalisePhone,
+  TTS_PROVIDER_VALUES,
   voiceFitsProvider,
 } from "../lib/voice-options"
 import { parseClock } from "../lib/call-window"
@@ -27,7 +28,7 @@ export const voiceAgentSettingsSchema = z
     enabled: z.boolean(),
     agentName: z.string().trim().max(40).nullable(),
     brandName: z.string().trim().max(80).nullable(),
-    ttsProvider: z.enum(["sarvam", "elevenlabs"]).default("sarvam"),
+    ttsProvider: z.enum(TTS_PROVIDER_VALUES).default("sarvam"),
     voice: z.string().trim().min(1, "Pick a voice").max(60),
     language: z.string().refine(isLanguage, "Pick a language"),
     discloseAi: z.boolean(),
@@ -56,7 +57,7 @@ export const voiceScriptSchema = z
     purpose: z.string().refine(isPurpose, "Pick a purpose"),
     language: z.string().refine(isLanguage, "Pick a language").nullable(),
     /** Null (with voice null, or a Sarvam voice for older scripts) = the agent's voice. */
-    ttsProvider: z.enum(["sarvam", "elevenlabs"]).nullable().default(null),
+    ttsProvider: z.enum(TTS_PROVIDER_VALUES).nullable().default(null),
     voice: z.string().trim().max(60).nullable(),
     openingLine: z.string().trim().max(400).nullable(),
     body: z

@@ -16,7 +16,13 @@ import { callRefusal } from "../lib/call-rules"
 import { MAX_BULK_CONTACTS, parseContactLines } from "../lib/contact-lines"
 import { DEFAULT_VOICE_AGENT, STALE_CALL_GRACE_MIN } from "../lib/defaults"
 import { buildInstruction } from "../lib/instruction"
-import { allOutcomes, callVoice, normalisePhone, scriptOutcomes } from "../lib/voice-options"
+import {
+  allOutcomes,
+  callVoice,
+  hasListedVoices,
+  normalisePhone,
+  scriptOutcomes,
+} from "../lib/voice-options"
 import {
   placeCallSchema,
   voiceAgentSettingsSchema,
@@ -241,11 +247,11 @@ function scriptData(body: unknown) {
   }
 }
 
-/** The voices a provider offers, for the voice pickers (ElevenLabs: the account's voices). */
+/** The voices a provider offers, for the voice pickers (ElevenLabs and Cartesia: the account's). */
 export async function listProviderVoices(provider: string): Promise<ActionResult<unknown>> {
   return runAction(async () => {
-    if (provider !== "elevenlabs")
-      return fail("Only ElevenLabs voices are listed here", undefined, 422)
+    if (!hasListedVoices(provider))
+      return fail("Only ElevenLabs and Cartesia voices are listed here", undefined, 422)
     const { voices, error } = await providerVoices(provider)
     return ok({ voices, error })
   })

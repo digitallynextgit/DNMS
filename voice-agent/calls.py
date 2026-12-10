@@ -43,7 +43,16 @@ RESULT_POST_ATTEMPTS = 4
 KEY_CHECK_TTL_SECS = 300
 LINK_CHECK_TTL_SECS = 60
 ELEVENLABS_VOICES_URL = "https://api.elevenlabs.io/v2/voices"
+CARTESIA_VOICES_URL = "https://api.cartesia.ai/voices"
+CARTESIA_VERSION = "2026-08-14"
 PING_NAME = "dnms-voice-agent"
+# Voice providers that need their own key, with the env var that holds it.
+KEYED_PROVIDERS = {"elevenlabs": "ELEVENLABS_API_KEY", "cartesia": "CARTESIA_API_KEY"}
+PROVIDER_NAMES = {"elevenlabs": "ElevenLabs", "cartesia": "Cartesia"}
+
+
+def cartesia_headers(key: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {key}", "Cartesia-Version": CARTESIA_VERSION}
 
 
 class StartCall(BaseModel):
@@ -53,9 +62,9 @@ class StartCall(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     mode: Literal["test", "real"] = "test"
     language: str = Field(default="en-IN", max_length=10)
-    ttsProvider: Literal["sarvam", "elevenlabs"] = "sarvam"
+    ttsProvider: Literal["sarvam", "elevenlabs", "cartesia"] = "sarvam"
     voice: str = Field(default="priya", min_length=1, max_length=60)
-    """A Sarvam voice name, or an ElevenLabs voice id."""
+    """A Sarvam voice name, or an ElevenLabs or Cartesia voice id."""
     instruction: str = Field(min_length=50, max_length=40_000)
     outcomes: list[str] = Field(min_length=1, max_length=20)
     takeMessages: bool = False
@@ -80,7 +89,7 @@ class CallService:
         self.log = log or CallLog(settings.data_dir)
         self._key_check: tuple[float, list[str]] | None = None
         self._link_check: tuple[float, bool] | None = None
-        self._eleven_check: tuple[float, str] | None = None
+        self._provider_checks: dict[str, tuple[float, str]] = {}
 
     def public_url(self, path: str) -> str:
         return f"{self.settings.public_base_url}{path}"
@@ -138,34 +147,92 @@ class CallService:
         self._link_check = (now, ok)
         return ok
 
-    async def elevenlabs_state(self) -> str:
-        """'ok', 'missing' (no key) or 'invalid' (ElevenLabs rejects it). Cached for 5 minutes.
-        Only calls that use an ElevenLabs voice depend on it."""
-        key = self.settings.elevenlabs_api_key
+    def provider_key(self, provider: str) -> str | None:
+        if provider == "elevenlabs":
+            return self.settings.elevenlabs_api_key
+        if provider == "cartesia":
+            return self.settings.cartesia_api_key
+        return None
+
+    async def provider_state(self, provider: str) -> str:
+        """'ok', 'missing' (no key) or 'invalid' (the provider rejects it), for ElevenLabs or
+        Cartesia. Cached for 5 minutes. Only calls that use that provider's voice depend on it."""
+        key = self.provider_key(provider)
         if not key:
             return "missing"
         now = time.time()
-        if self._eleven_check and now - self._eleven_check[0] < KEY_CHECK_TTL_SECS:
-            return self._eleven_check[1]
+        cached = self._provider_checks.get(provider)
+        if cached and now - cached[0] < KEY_CHECK_TTL_SECS:
+            return cached[1]
         state = "ok"
         try:
-            res = await self.http.get(
-                ELEVENLABS_VOICES_URL, headers={"xi-api-key": key}, params={"page_size": 1}
-            )
+            if provider == "cartesia":
+                res = await self.http.get(
+                    CARTESIA_VOICES_URL, headers=cartesia_headers(key), params={"limit": 1}
+                )
+            else:
+                res = await self.http.get(
+                    ELEVENLABS_VOICES_URL, headers={"xi-api-key": key}, params={"page_size": 1}
+                )
             if res.status_code in (401, 403):
                 state = "invalid"
         except httpx.HTTPError as e:
-            logger.warning(f"Couldn't check the ElevenLabs key: {e}")
-        self._eleven_check = (now, state)
+            logger.warning(f"Couldn't check the {PROVIDER_NAMES[provider]} key: {e}")
+        self._provider_checks[provider] = (now, state)
         return state
+
+    async def cartesia_voices(self, key: str) -> dict[str, Any]:
+        """Cartesia's Hindi voices, then any of the account's own, for the voice pickers."""
+        provider = "cartesia"
+        found: dict[str, dict[str, Any]] = {}
+        for params in (
+            {"language": "hi", "limit": 100, "expand[]": "preview_file_url"},
+            {"is_owner": "true", "limit": 100, "expand[]": "preview_file_url"},
+        ):
+            try:
+                res = await self.http.get(
+                    CARTESIA_VOICES_URL, headers=cartesia_headers(key), params=params
+                )
+            except httpx.HTTPError as e:
+                return {"provider": provider, "voices": [], "error": f"Cartesia unreachable: {e}"}
+            if res.status_code >= 400:
+                return {
+                    "provider": provider,
+                    "voices": [],
+                    "error": f"Cartesia answered {res.status_code}",
+                }
+            payload = res.json()
+            for v in payload.get("data", []) if isinstance(payload, dict) else payload:
+                if not v.get("id") or v.get("status") == "archived":
+                    continue
+                accents = [a.get("locale") for a in v.get("accents") or [] if a.get("locale")]
+                found[v["id"]] = {
+                    "id": v["id"],
+                    "name": v.get("name"),
+                    "category": "own" if v.get("is_owner") else "premade",
+                    "gender": {"feminine": "female", "masculine": "male"}.get(
+                        v.get("gender") or "", v.get("gender")
+                    ),
+                    "accent": "Hindi" if v.get("language") == "hi" or "hi-IN" in accents else None,
+                    "age": None,
+                    "description": v.get("tagline") or v.get("description"),
+                    "previewUrl": v.get("preview_file_url"),
+                }
+        return {"provider": provider, "voices": list(found.values())}
 
     async def voices(self, provider: str) -> dict[str, Any]:
         """The voices this account can speak with, for DNMS's voice pickers."""
-        if provider != "elevenlabs":
+        if provider not in KEYED_PROVIDERS:
             return {"provider": provider, "voices": []}
-        key = self.settings.elevenlabs_api_key
+        key = self.provider_key(provider)
         if not key:
-            return {"provider": provider, "voices": [], "error": "ELEVENLABS_API_KEY isn't set"}
+            return {
+                "provider": provider,
+                "voices": [],
+                "error": f"{KEYED_PROVIDERS[provider]} isn't set",
+            }
+        if provider == "cartesia":
+            return await self.cartesia_voices(key)
         try:
             res = await self.http.get(
                 ELEVENLABS_VOICES_URL, headers={"xi-api-key": key}, params={"page_size": 100}
@@ -216,15 +283,16 @@ class CallService:
             return {"status": "failed", "reason": "result_url_not_allowed"}
         if len(self.registry.active()) >= self.settings.max_active_calls:
             return {"status": "skipped", "reason": "too_many_calls"}
-        if body.ttsProvider == "elevenlabs":
-            state = await self.elevenlabs_state()
+        if body.ttsProvider in KEYED_PROVIDERS:
+            state = await self.provider_state(body.ttsProvider)
+            env, name = KEYED_PROVIDERS[body.ttsProvider], PROVIDER_NAMES[body.ttsProvider]
             if state != "ok":
                 return {
                     "status": "failed",
                     "reason": "voice_provider_not_ready",
-                    "error": "ELEVENLABS_API_KEY isn't set on the voice agent"
+                    "error": f"{env} isn't set on the voice agent"
                     if state == "missing"
-                    else "ElevenLabs rejected ELEVENLABS_API_KEY (invalid or revoked)",
+                    else f"{name} rejected {env} (invalid or revoked)",
                 }
 
         request = CallRequest(
@@ -446,7 +514,8 @@ async def health() -> dict[str, Any]:
         # Voice providers this service can speak with: ok | missing | invalid.
         "ttsProviders": {
             "sarvam": "ok" if s.sarvam_api_key else "missing",
-            "elevenlabs": await service().elevenlabs_state(),
+            "elevenlabs": await service().provider_state("elevenlabs"),
+            "cartesia": await service().provider_state("cartesia"),
         },
     }
 
@@ -470,10 +539,11 @@ async def start_call(body: StartCall, authorization: str = Header(default="")) -
 
 @router.get("/voices")
 async def list_voices(
-    provider: Literal["sarvam", "elevenlabs"] = "elevenlabs",
+    provider: Literal["sarvam", "elevenlabs", "cartesia"] = "elevenlabs",
     authorization: str = Header(default=""),
 ) -> dict[str, Any]:
-    """The voices DNMS can offer for a provider (ElevenLabs: the ones this account can use)."""
+    """The voices DNMS can offer for a provider (ElevenLabs: the ones this account can use;
+    Cartesia: its Hindi voices and the account's own)."""
     require_key(authorization)
     return await service().voices(provider)
 

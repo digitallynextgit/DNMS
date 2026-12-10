@@ -7,8 +7,11 @@ import { buildInstruction } from "./instruction"
 import {
   allOutcomes,
   callVoice,
+  hasListedVoices,
+  KEYED_PROVIDERS,
   normaliseOutcome,
   normalisePhone,
+  providerName,
   scriptOutcomes,
   voiceFitsProvider,
 } from "./voice-options"
@@ -82,6 +85,42 @@ describe("voice providers", () => {
         voice: "21m00Tcm4TlvDq8ikWAM",
       }).success,
     ).toBe(true)
+  })
+  it("takes Cartesia as a provider, with its UUID voice ids", () => {
+    const cid = "a0e99841-438c-4a64-b679-ae501e7d6091"
+    expect(voiceFitsProvider("cartesia", cid)).toBe(true)
+    expect(voiceFitsProvider("cartesia", "priya")).toBe(false)
+    expect(voiceFitsProvider("cartesia", "21m00Tcm4TlvDq8ikWAM")).toBe(false)
+    expect(hasListedVoices("cartesia")).toBe(true)
+    expect(hasListedVoices("elevenlabs")).toBe(true)
+    expect(hasListedVoices("sarvam")).toBe(false)
+    expect(providerName("cartesia")).toBe("Cartesia")
+    expect(KEYED_PROVIDERS.cartesia).toBe("CARTESIA_API_KEY")
+    expect(
+      callVoice({ ttsProvider: "sarvam", voice: "priya" }, { ttsProvider: "cartesia", voice: cid }),
+    ).toEqual({ ttsProvider: "cartesia", voice: cid })
+    const settings = {
+      enabled: true,
+      agentName: "Riya",
+      brandName: null,
+      ttsProvider: "cartesia" as const,
+      voice: cid,
+      language: "hi-IN",
+      discloseAi: false,
+      callWindowStart: "10:00",
+      callWindowEnd: "19:00",
+      callDays: [1],
+      maxCallMinutes: 5,
+      ringTimeoutSecs: 30,
+      maxRealAttempts: 2,
+      testNumbers: [],
+      realCallsArmed: false,
+    }
+    expect(voiceAgentSettingsSchema.safeParse(settings).success).toBe(true)
+    expect(voiceAgentSettingsSchema.safeParse({ ...settings, voice: "priya" }).success).toBe(false)
+    expect(voiceAgentSettingsSchema.safeParse({ ...settings, ttsProvider: "playht" }).success).toBe(
+      false,
+    )
   })
 })
 

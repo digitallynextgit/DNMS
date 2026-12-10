@@ -5,6 +5,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { apiFetch } from "@/lib/api-fetch"
 import { mutationWithToast } from "@/lib/query/mutation-with-toast"
 
+import { hasListedVoices } from "../lib/voice-options"
 import type {
   PlaceCallResult,
   ProviderVoice,
@@ -69,7 +70,7 @@ export function useVoiceCalls(
   })
 }
 
-/** The account's ElevenLabs voices (via the voice agent service), for the voice pickers. */
+/** The account's ElevenLabs or Cartesia voices (via the voice agent service), for the pickers. */
 export function useProviderVoices(projectRef: string, provider: string, enabled: boolean) {
   return useQuery({
     queryKey: [...voiceAgentKey(projectRef), "voices", provider],
@@ -79,7 +80,7 @@ export function useProviderVoices(projectRef: string, provider: string, enabled:
           `${base(projectRef)}/voices?provider=${encodeURIComponent(provider)}`,
         )
       ).data,
-    enabled: enabled && provider === "elevenlabs",
+    enabled: enabled && hasListedVoices(provider),
     staleTime: 10 * 60_000,
   })
 }

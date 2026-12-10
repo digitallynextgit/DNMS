@@ -2552,9 +2552,9 @@ model ProjectVoiceAgent {
   agentName         String?  @map("agent_name")
   /// Who it calls for. Null = the project's name.
   brandName         String?  @map("brand_name")
-  /// Who speaks: "sarvam" (bulbul:v3) or "elevenlabs".
+  /// Who speaks: "sarvam" (bulbul:v3), "elevenlabs" or "cartesia" (being tried out).
   ttsProvider       String   @default("sarvam") @map("tts_provider")
-  /// A Sarvam voice name (features/voice-agent/lib/voice-options.ts), or an ElevenLabs voice id.
+  /// A Sarvam voice name (features/voice-agent/lib/voice-options.ts), or an ElevenLabs or Cartesia voice id.
   voice             String   @default("priya") @map("voice")
   /// BCP-47, e.g. en-IN or hi-IN. Scripts may override it.
   language          String   @default("en-IN") @map("language")

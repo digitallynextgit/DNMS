@@ -1,5 +1,5 @@
-"""The voice pipeline for one call: Sarvam speech-to-text -> Claude -> Sarvam or ElevenLabs
-text-to-speech."""
+"""The voice pipeline for one call: Sarvam speech-to-text -> Claude -> Sarvam, ElevenLabs or
+Cartesia text-to-speech."""
 
 from collections.abc import AsyncIterator
 
@@ -23,6 +23,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.services.anthropic.llm import AnthropicLLMService
+from pipecat.services.cartesia.tts import CartesiaTTSService
 from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
 from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
 from pipecat.services.sarvam.stt import SarvamSTTService
@@ -144,7 +145,16 @@ def user_aggregator_params() -> LLMUserAggregatorParams:
 
 
 def build_tts(settings: Settings, provider: str, voice: str, lang: Language) -> TTSService:
-    """The voice: Sarvam (bulbul v3) by default, or ElevenLabs when the project picks it."""
+    """The voice: Sarvam (bulbul v3) by default, or ElevenLabs or Cartesia when the project picks it."""
+    if provider == "cartesia":
+        # Cartesia streams the reply sentence by sentence in one context, so its tone carries
+        # across sentences: no need to hold the whole reply as Sarvam does.
+        return CartesiaTTSService(
+            api_key=settings.cartesia_api_key or "",
+            settings=CartesiaTTSService.Settings(
+                voice=voice, model=settings.cartesia_model, language=lang
+            ),
+        )
     if provider == "elevenlabs":
         model = settings.elevenlabs_model
         # Only Hindi is pinned: for English the model follows what it's given, so Hinglish lines

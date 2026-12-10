@@ -1,7 +1,7 @@
 "use client"
 
-// Pick who speaks and in which voice: Sarvam's fixed list, or the ElevenLabs voices this account
-// can use (fetched through the voice agent service), each with a short preview.
+// Pick who speaks and in which voice: Sarvam's fixed list, or the ElevenLabs or Cartesia voices
+// this account can use (fetched through the voice agent service), each with a short preview.
 
 import * as React from "react"
 import { Pause, Play } from "lucide-react"
@@ -16,7 +16,14 @@ import {
 } from "@/components/ui/select"
 
 import { useProviderVoices } from "../hooks/use-voice-agent"
-import { TTS_PROVIDERS, VOICES, voiceLabel } from "../lib/voice-options"
+import {
+  KEYED_PROVIDERS,
+  TTS_PROVIDERS,
+  VOICES,
+  hasListedVoices,
+  providerName,
+  voiceLabel,
+} from "../lib/voice-options"
 import type { ProviderVoice, VoiceServiceStatus } from "../types"
 
 function describe(v: ProviderVoice): string {
@@ -81,7 +88,7 @@ export function ProviderSelect({
                   ·{" "}
                   {state === "invalid"
                     ? "key rejected"
-                    : "add ELEVENLABS_API_KEY to the voice agent"}
+                    : `add ${KEYED_PROVIDERS[p.value]} to the voice agent`}
                 </span>
               ) : null}
             </SelectItem>
@@ -103,10 +110,10 @@ export function VoicePicker({
   value: string
   onChange: (voice: string) => void
 }) {
-  const eleven = useProviderVoices(projectRef, provider, provider === "elevenlabs")
+  const listed = useProviderVoices(projectRef, provider, hasListedVoices(provider))
   const { playing, toggle } = usePreview()
 
-  if (provider !== "elevenlabs") {
+  if (!hasListedVoices(provider)) {
     return (
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger aria-label="Voice">
@@ -123,8 +130,10 @@ export function VoicePicker({
     )
   }
 
+  const name = providerName(provider)
+  const isEleven = provider === "elevenlabs"
   // ElevenLabs' own voices first: on the free plan they're the only ones the API may use.
-  const voices = [...(eleven.data?.voices ?? [])].sort(
+  const voices = [...(listed.data?.voices ?? [])].sort(
     (a, b) =>
       Number(a.category !== "premade") - Number(b.category !== "premade") ||
       a.name.localeCompare(b.name),
@@ -133,10 +142,10 @@ export function VoicePicker({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
-        <Select value={current ? value : ""} onValueChange={onChange} disabled={eleven.isPending}>
-          <SelectTrigger aria-label="ElevenLabs voice" className="flex-1">
+        <Select value={current ? value : ""} onValueChange={onChange} disabled={listed.isPending}>
+          <SelectTrigger aria-label={`${name} voice`} className="flex-1">
             <SelectValue
-              placeholder={eleven.isPending ? "Loading your ElevenLabs voices..." : "Pick a voice"}
+              placeholder={listed.isPending ? `Loading your ${name} voices...` : "Pick a voice"}
             />
           </SelectTrigger>
           <SelectContent className="max-h-80">
@@ -145,7 +154,7 @@ export function VoicePicker({
                 {v.name}
                 <span className="text-muted-foreground text-xs">
                   {describe(v) ? ` · ${describe(v)}` : ""}
-                  {v.category === "professional"
+                  {isEleven && v.category === "professional"
                     ? " · Voice Library, paid plan only"
                     : v.category && v.category !== "premade"
                       ? ` · ${v.category}`
@@ -170,25 +179,30 @@ export function VoicePicker({
           </Button>
         ) : null}
       </div>
-      {eleven.data?.error ? (
-        <p className="text-destructive text-xs">{eleven.data.error}</p>
-      ) : !eleven.isPending && voices.length === 0 ? (
-        <p className="text-muted-foreground text-xs">No voices found on the ElevenLabs account.</p>
-      ) : value && !current && !eleven.isPending ? (
+      {listed.data?.error ? (
+        <p className="text-destructive text-xs">{listed.data.error}</p>
+      ) : !listed.isPending && voices.length === 0 ? (
+        <p className="text-muted-foreground text-xs">No voices found on the {name} account.</p>
+      ) : value && !current && !listed.isPending ? (
         <p className="text-muted-foreground text-xs">
           The saved voice isn&apos;t on the account any more; pick another.
         </p>
-      ) : (
+      ) : isEleven ? (
         <p className="text-muted-foreground text-xs">
           On ElevenLabs&apos; free plan only its own voices work through the API (not Voice Library
           voices). Phone calls sound a little flatter than the preview.
+        </p>
+      ) : (
+        <p className="text-muted-foreground text-xs">
+          Cartesia&apos;s Hindi voices, then any of your own. Free plan: for testing only; real
+          customer calls need a paid plan.
         </p>
       )}
     </div>
   )
 }
 
-/** A voice's display name: Sarvam's label, or the ElevenLabs voice's name. */
+/** A voice's display name: Sarvam's label, or the ElevenLabs or Cartesia voice's name. */
 export function VoiceName({
   projectRef,
   provider,
@@ -198,8 +212,9 @@ export function VoiceName({
   provider: string
   voice: string
 }) {
-  const eleven = useProviderVoices(projectRef, provider, provider === "elevenlabs")
-  if (provider !== "elevenlabs") return <>{voiceLabel(voice)}</>
-  const v = eleven.data?.voices.find((x) => x.id === voice)
-  return <>{v ? `${v.name} (ElevenLabs)` : "ElevenLabs voice"}</>
+  const listed = useProviderVoices(projectRef, provider, hasListedVoices(provider))
+  if (!hasListedVoices(provider)) return <>{voiceLabel(voice)}</>
+  const name = providerName(provider)
+  const v = listed.data?.voices.find((x) => x.id === voice)
+  return <>{v ? `${v.name} (${name})` : `${name} voice`}</>
 }
