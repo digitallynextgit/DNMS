@@ -1,6 +1,8 @@
 """The voice pipeline for one call: Sarvam speech-to-text -> Claude -> Sarvam or ElevenLabs
 text-to-speech."""
 
+from collections.abc import AsyncIterator
+
 from loguru import logger
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
@@ -32,6 +34,8 @@ from pipecat.turns.user_stop.turn_analyzer_user_turn_stop_strategy import (
     TurnAnalyzerUserTurnStopStrategy,
 )
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
+from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
+from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 from pipecat.workers.runner import WorkerRunner
 
 from barge_in import CallerTurnStartStrategy
@@ -65,6 +69,20 @@ EXPRESSION_POLICY = ExpressionPolicy(
     ],
     sounds=[ExpressionSound.CHUCKLE, ExpressionSound.LAUGH],
 )
+
+
+class WholeReplyAggregator(SimpleTextAggregator):
+    """Holds the agent's whole reply and hands it to the voice in one piece when the reply ends.
+
+    Sarvam voices each piece of text on its own, so a reply sent sentence by sentence restarts its
+    tone at every sentence and sounds cut up. One piece flows like a person talking; it starts a
+    moment later, which is fine for replies of one or two short sentences.
+    """
+
+    async def aggregate(self, text: str) -> AsyncIterator[Aggregation]:
+        self._text += text
+        return
+        yield  # an async generator that never yields: flush() at the reply's end gives the text
 
 
 def uses_dialogue_endpoint(model: str) -> bool:
@@ -152,12 +170,25 @@ def build_tts(settings: Settings, provider: str, voice: str, lang: Language) -> 
                 similarity_boost=0.8,
             ),
         )
-    return SarvamTTSService(
+    tts = SarvamTTSService(
         api_key=settings.sarvam_api_key or "",
         settings=SarvamTTSService.Settings(
-            model="bulbul:v3", voice=voice, language=lang, pace=settings.sarvam_pace
+            model="bulbul:v3",
+            voice=voice,
+            language=lang,
+            pace=settings.sarvam_pace,
+            temperature=settings.sarvam_temperature,
+            # A whole reply is voiced as one piece (WholeReplyAggregator), so let Sarvam take it
+            # all at once instead of cutting it at 150 characters.
+            min_buffer_size=200,
+            max_chunk_length=500,
         ),
     )
+    # SENTENCE type: flush() only hands back held text in sentence mode.
+    tts._text_aggregator = WholeReplyAggregator(
+        aggregation_type=TextType.SENTENCE, language=tts._text_aggregator.language
+    )
+    return tts
 
 
 def build_services(

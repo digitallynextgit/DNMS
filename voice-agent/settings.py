@@ -72,6 +72,8 @@ class Settings:
     data_dir: Path
     sarvam_pace: float = 1.3
     """How fast the Sarvam voice speaks: 1.0 = bulbul's own pace (a little slow on calls), 0.5-2.0."""
+    sarvam_temperature: float = 0.8
+    """How lively the Sarvam voice is, 0.01-1.0. bulbul's own 0.6 sounded flat on calls."""
 
     @property
     def plivo_ready(self) -> bool:
@@ -122,4 +124,5 @@ def load_settings() -> Settings:
         demo_tts_provider=_get("DEMO_TTS_PROVIDER", "sarvam") or "sarvam",
         data_dir=Path(_get("DATA_DIR") or AGENT_DIR / "data"),
         sarvam_pace=_float("SARVAM_PACE", 1.3, 0.5, 2.0),
+        sarvam_temperature=_float("SARVAM_TEMPERATURE", 0.8, 0.01, 1.0),
     )

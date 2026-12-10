@@ -290,6 +290,48 @@ def test_sarvam_pace_defaults_a_little_faster_and_is_clamped(monkeypatch, tmp_pa
     assert tts._settings.pace == 1.1
 
 
+def test_sarvam_voices_a_whole_reply_in_one_piece_and_livelier(monkeypatch):
+    import asyncio
+
+    from pipecat.transcriptions.language import Language
+
+    from pipeline import WholeReplyAggregator, build_tts
+    from settings import load_settings
+
+    monkeypatch.delenv("SARVAM_TEMPERATURE", raising=False)
+    assert load_settings().sarvam_temperature == 0.8
+    monkeypatch.setenv("SARVAM_TEMPERATURE", "3")
+    assert load_settings().sarvam_temperature == 1.0
+    monkeypatch.delenv("SARVAM_TEMPERATURE")
+
+    tts = build_tts(load_settings(), "sarvam", "priya", Language.HI_IN)
+    assert tts._settings.temperature == 0.8
+    assert (tts._settings.min_buffer_size, tts._settings.max_chunk_length) == (200, 500)
+    agg = tts._text_aggregator
+    assert isinstance(agg, WholeReplyAggregator)
+
+    async def run():
+        said = []
+        for token in ["अच्छा, ठीक है। ", "Flame Skull 3,499", " rupees का है। ", "Order कर दूँ?"]:
+            said += [a async for a in agg.aggregate(token)]
+        assert said == []  # nothing is voiced mid-reply, not even at a full stop
+        whole = await agg.flush()
+        assert whole is not None
+        assert whole.text == "अच्छा, ठीक है। Flame Skull 3,499 rupees का है। Order कर दूँ?"
+        assert await agg.flush() is None  # the next reply starts empty
+        async for _ in agg.aggregate("Hello"):
+            pass
+        await agg.handle_interruption()  # a caller cutting in drops the held reply
+        assert await agg.flush() is None
+
+    asyncio.run(run())
+
+    # ElevenLabs keeps pipecat's own sentence-by-sentence aggregator.
+    s = load_settings()
+    el = build_tts(s, "elevenlabs", "voice123", Language.EN_IN)
+    assert not isinstance(el._text_aggregator, WholeReplyAggregator)
+
+
 def test_build_tts_picks_the_provider_and_endpoint(tmp_path):
     from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
     from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
