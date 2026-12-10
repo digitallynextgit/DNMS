@@ -267,7 +267,7 @@ export function ScriptDialog({
       <Field
         label="Opening line (optional)"
         htmlFor="vs-open"
-        hint="Said word for word right after the greeting. Empty: the agent says why it's calling in its own words."
+        hint="Said word for word right after the greeting (on a Hindi or other non-English call, in that language). Empty: the agent says why it's calling in its own words."
       >
         <Input
           id="vs-open"

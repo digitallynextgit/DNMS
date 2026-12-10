@@ -324,6 +324,17 @@ describe("buildInstruction", () => {
     expect(buildInstruction(base)).not.toContain("<about_them>")
     expect(buildInstruction({ ...base, context: "   " })).not.toContain("<about_them>")
   })
+  it("says the opening line in Hinglish on a Hindi call, even when it's written in English", () => {
+    const text = buildInstruction({
+      ...base,
+      language: "hi-IN",
+      script: { ...base.script, openingLine: "Do you have two minutes?" },
+    })
+    expect(text).toContain("Then say this line in Hinglish:")
+    expect(text).toContain("never in English")
+    expect(text).toContain('"Do you have two minutes?"')
+    expect(text).not.toContain("this line, word for word:")
+  })
   it("speaks Hinglish in Devanagari for Hindi", () => {
     expect(buildInstruction({ ...base, language: "hi-IN" })).toContain("Devanagari")
   })
