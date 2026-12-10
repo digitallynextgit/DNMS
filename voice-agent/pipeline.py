@@ -154,7 +154,9 @@ def build_tts(settings: Settings, provider: str, voice: str, lang: Language) -> 
         )
     return SarvamTTSService(
         api_key=settings.sarvam_api_key or "",
-        settings=SarvamTTSService.Settings(model="bulbul:v3", voice=voice, language=lang),
+        settings=SarvamTTSService.Settings(
+            model="bulbul:v3", voice=voice, language=lang, pace=settings.sarvam_pace
+        ),
     )
 
 

@@ -273,6 +273,23 @@ def test_elevenlabs_defaults_to_v4_turbo_natural_and_expressive(monkeypatch):
     assert load_settings().elevenlabs_stability == 1.0
 
 
+def test_sarvam_pace_defaults_a_little_faster_and_is_clamped(monkeypatch, tmp_path):
+    from pipecat.services.sarvam.tts import SarvamTTSService
+    from pipecat.transcriptions.language import Language
+
+    from pipeline import build_tts
+    from settings import load_settings
+
+    monkeypatch.delenv("SARVAM_PACE", raising=False)
+    assert load_settings().sarvam_pace == 1.3
+    monkeypatch.setenv("SARVAM_PACE", "5")
+    assert load_settings().sarvam_pace == 2.0
+    monkeypatch.setenv("SARVAM_PACE", "1.1")
+    tts = build_tts(load_settings(), "sarvam", "priya", Language.HI_IN)
+    assert isinstance(tts, SarvamTTSService)
+    assert tts._settings.pace == 1.1
+
+
 def test_build_tts_picks_the_provider_and_endpoint(tmp_path):
     from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
     from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
