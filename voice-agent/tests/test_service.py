@@ -334,6 +334,36 @@ async def test_voices_lists_cartesias_hindi_voices(tmp_path):
     assert (await down.voices("cartesia"))["error"] == "Cartesia answered 500"
 
 
+def test_brand_names_in_capitals_are_said_as_words_not_spelled(tmp_path):
+    import asyncio
+
+    from pipecat.transcriptions.language import Language
+
+    from pipeline import build_tts, speak_capitalised_words
+
+    def say(text):
+        return asyncio.run(speak_capitalised_words(text, "sentence"))
+
+    assert say("SKELMET का helmet wall mount") == "Skelmet का helmet wall mount"
+    assert say("Hi from SKELMET.") == "Hi from Skelmet."
+    assert say("SKELMETका order") == "Skelmetका order"
+    assert say("skelmet dot in, SKELMET's mount") == "skelmet dot in, Skelmet's mount"
+    # Real acronyms are still spelled out, and mixed-case words are left alone.
+    assert say("Pay by UPI, never share an OTP; MRP 4,499; NEFT") == (
+        "Pay by UPI, never share an OTP; MRP 4,499; NEFT"
+    )
+    assert say("PLA+ and Flame Skull") == "PLA+ and Flame Skull"
+    # Every voice gets it.
+    s = settings(tmp_path, cartesia_api_key="sk_car_x", elevenlabs_api_key="el-key")
+    for provider, voice in [
+        ("sarvam", "priya"),
+        ("cartesia", "a0e99841-438c-4a64-b679-ae501e7d6091"),
+        ("elevenlabs", "voice123"),
+    ]:
+        tts = build_tts(s, provider, voice, Language.HI_IN)
+        assert ("*", speak_capitalised_words) in tts._text_transforms
+
+
 def test_build_tts_speaks_cartesia_in_the_calls_language(tmp_path):
     from pipecat.services.cartesia.tts import CartesiaTTSService
     from pipecat.transcriptions.language import Language

@@ -1,6 +1,7 @@
 """The voice pipeline for one call: Sarvam speech-to-text -> Claude -> Sarvam, ElevenLabs or
 Cartesia text-to-speech."""
 
+import re
 from collections.abc import AsyncIterator
 
 from loguru import logger
@@ -86,6 +87,18 @@ class WholeReplyAggregator(SimpleTextAggregator):
         yield  # an async generator that never yields: flush() at the reply's end gives the text
 
 
+# A word of five or more capital letters, e.g. a brand written as "SKELMET".
+# Bounded by non-Latin letters, not \b, so "SKELMETका" (Hindi straight after) still matches.
+CAPITALISED_WORD = re.compile(r"(?<![A-Za-z])[A-Z]{5,}(?![A-Za-z])")
+
+
+async def speak_capitalised_words(text: str, text_type: str) -> str:
+    """Turns "SKELMET" into "Skelmet" for the voice, which otherwise spells a word in capitals
+    letter by letter. Short acronyms (UPI, OTP, MRP, NEFT) are still spelled out. Only what is
+    spoken changes: the transcript keeps the text as written."""
+    return CAPITALISED_WORD.sub(lambda m: m.group(0).capitalize(), text)
+
+
 def uses_dialogue_endpoint(model: str) -> bool:
     """Eleven v3 and v4 models stream only through ElevenLabs' Text-to-Dialogue endpoint."""
     return model.startswith(("eleven_v3", "eleven_v4"))
@@ -145,6 +158,13 @@ def user_aggregator_params() -> LLMUserAggregatorParams:
 
 
 def build_tts(settings: Settings, provider: str, voice: str, lang: Language) -> TTSService:
+    """The call's voice, which says brand names in capitals as words."""
+    tts = provider_tts(settings, provider, voice, lang)
+    tts.add_text_transformer(speak_capitalised_words)
+    return tts
+
+
+def provider_tts(settings: Settings, provider: str, voice: str, lang: Language) -> TTSService:
     """The voice: Sarvam (bulbul v3) by default, or ElevenLabs or Cartesia when the project picks it."""
     if provider == "cartesia":
         # Cartesia streams the reply sentence by sentence in one context, so its tone carries
